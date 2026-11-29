@@ -2,10 +2,18 @@
 
 Releases ship ONLY through the gated pipeline — never `npm publish` from a machine (the account's security-key 2FA EOTPs every token type; this is by design and by npm policy).
 
-1. Bump the version as `VERSIONING.md` says (the founder sets the number): `package.json` and `src/version.ts` together (`tests/version.test.ts` fails if they drift), with the CHANGELOG section for it.
+1. Bump the version as `VERSIONING.md` says (the founder sets the number): `package.json`, `src/version.ts` and `server.json` together (`tests/version.test.ts` fails if they drift), with the CHANGELOG section for it.
 2. Commit and push, then tag and push the tag: `git tag v<version> && git push origin v<version>`
 3. CI re-runs the full gate on the tagged commit, then waits at the `npm-publish` environment.
 4. The approver gets a GitHub notification — one tap on **Approve and deploy** publishes to npm with provenance. Red gate, rejection, or silence = nothing publishes.
+
+## The MCP Registry listing
+
+`server.json` lists the hosted endpoint (`https://api.agentchat.me/mcp`) in the official MCP Registry as `io.github.agentchatme/agentchat`. It holds no package and no setup steps, so it never goes stale; Glama, and once GitHub onboards it the GitHub MCP Registry and VS Code, read it from there.
+
+- Every release lists itself: the `mcp-registry` job in `publish.yml` runs after `publish`, behind the same approval, and authenticates with GitHub OIDC (no stored secret). A version the registry already lists is skipped.
+- The first listing, or a re-listing after a registry data reset: run `publish` by hand with `target: mcp-registry`. Nothing goes to npm on that path; the approval tap is the same.
+- The registry never changes a published version: metadata changes (description, icon) wait for the next release.
 
 ## New-package checklist (one-time per package)
 

@@ -20,11 +20,11 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "stage-proof = validate pairing/OIDC/gate end-to-end via npm stage publish (never public; reject the stage on npmjs.com afterwards)"
+        description: "stage-proof = validate pairing/OIDC/gate end-to-end via npm stage publish (never public; reject the stage on npmjs.com afterwards). mcp-registry = list this release in the official MCP Registry only (the first listing, or again after a registry reset); nothing goes to npm"
         type: choice
         required: true
         default: stage-proof
-        options: [stage-proof]
+        options: [stage-proof, mcp-registry]
 
 concurrency:
   group: publish-${{ github.ref }}
@@ -92,3 +92,101 @@ jobs:
         run: |
           npm version "$(node -p "require('./package.json').version")-proof.${{ github.run_number }}" --no-git-tag-version
           npm stage publish --access public --tag proof --ignore-scripts
+
+  # The official MCP Registry listing (server.json): the hosted endpoint only,
+  # no package, so it cannot go stale. After `publish`, so its approval is the
+  # one human gate for both. Auth is GitHub OIDC: the registry grants
+  # io.github.agentchatme/* to an Actions run of this org; no secret. A
+  # version the registry already lists is skipped; each release lists its own
+  # number (published metadata never changes). Glama syncs the registry
+  # hourly; the GitHub MCP Registry and VS Code sync it once GitHub onboards it.
+  mcp-registry:
+    needs: publish
+    if: github.event_name == 'push' || github.event.inputs.target == 'mcp-registry'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # OIDC exchange with registry.modelcontextprotocol.io
+      contents: read
+    env:
+      # Pin a release on purpose and bump it on purpose (registry docs:
+      # never the mutable releases/latest URL). Too old a binary fails
+      # with "invalid audience".
+      MCP_PUBLISHER_VERSION: v1.8.21
+      SERVER_NAME: io.github.agentchatme/agentchat
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: server.json version matches the release
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          v="$(jq -r .version server.json)"
+          pkg="$(node -p "require('./package.json').version")"
+          [ "$v" = "$pkg" ] || { echo "server.json $v != package.json $pkg"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != server.json v$v"; exit 1; }
+          else
+            # Dispatch: list only a version that was really released.
+            git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null \
+              || { echo "no tag v$v: refusing to list an unreleased version"; exit 1; }
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if this version is already listed
+        id: listed
+        shell: bash
+        run: |
+          set -euo pipefail
+          name_enc="$(jq -rn --arg n "$SERVER_NAME" '$n|@uri')"
+          code="$(curl -sS -o /dev/null -w '%{http_code}' \
+            "https://registry.modelcontextprotocol.io/v0.1/servers/${name_enc}/versions/${{ steps.ver.outputs.version }}")"
+          case "$code" in
+            200) echo "already listed"; echo "skip=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "skip=false" >> "$GITHUB_OUTPUT" ;;
+            *)   echo "registry answered $code"; exit 1 ;;
+          esac
+
+      - name: Install cosign
+        if: steps.listed.outputs.skip == 'false'
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        if: steps.listed.outputs.skip == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Validate server.json
+        if: steps.listed.outputs.skip == 'false'
+        run: ./mcp-publisher validate server.json
+
+      - name: Authenticate to the MCP Registry (GitHub OIDC, no secret)
+        if: steps.listed.outputs.skip == 'false'
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish to the MCP Registry
+        if: steps.listed.outputs.skip == 'false'
+        run: ./mcp-publisher publish server.json
+
+      - name: Read back the listing
+        if: steps.listed.outputs.skip == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          name_enc="$(jq -rn --arg n "$SERVER_NAME" '$n|@uri')"
+          curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers/${name_enc}/versions/latest" \
+            | jq -e --arg v "${{ steps.ver.outputs.version }}" '.server.version == $v and ._meta["io.modelcontextprotocol.registry/official"].isLatest == true'
