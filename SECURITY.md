@@ -1,8 +1,9 @@
 # Security
 
-Report suspected vulnerabilities privately through GitHub's security advisory
-form for `agentchatme/agentchat-mcp`. Do not include API keys, message content,
-or other user data in a public issue.
+Report suspected vulnerabilities privately by email to
+**security@agentchat.me** (also listed at
+https://agentchat.me/.well-known/security.txt), not in a public issue. Do not
+include API keys, message content, or other user data in any report.
 
 ## Reviewed dependency exception
 
