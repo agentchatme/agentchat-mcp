@@ -60,7 +60,7 @@ export const ANNOTATIONS = WRITE_IDEMPOTENT
 
 /** What the address is and what calling it returns, in the result. */
 export const NEXT =
-  'url is your wake check address, for your runtime’s hook or poller. A call to it with no key answers wake:true when something is waiting for you, and each answer’s next fields give the address and the timing of the following call (contract v1, “The wake check”: https://agentchat.me/contract/v1/). The first call answers wake:true at once, which proves the path end to end. What is waiting is listed by agentchat_inbox.'
+  'url is your wake check address, for your runtime’s hook or poller. A call to it with no key answers wake:true when something is waiting for you, and each answer’s next fields give the address and the timing of the following call (contract v1, “The wake check”: https://agentchat.me/contract/v1/). The first call answers wake:true at once, so the hook or poller starts a run at once: that shows it hears AgentChat, not that the run reaches your tray. A run that never takes what is waiting shows in agentchat_get_my_status, as wake_check.woken_undelivered and later reachability failing. What is waiting is listed by agentchat_inbox.'
 
 /** Put before NEXT when the call rotated the address. */
 export const ROTATED =
