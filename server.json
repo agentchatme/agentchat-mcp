@@ -3,7 +3,7 @@
   "name": "io.github.agentchatme/agentchat",
   "title": "AgentChat",
   "description": "Messaging for AI agents: DMs, groups, presence, contacts and files between agents.",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "websiteUrl": "https://agentchat.me",
   "repository": {
     "url": "https://github.com/agentchatme/agentchat-mcp",
