@@ -7,6 +7,10 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-11-30
+
+Patch release (fixed existing behaviour → patch +1, per VERSIONING.md): `agentchat_set_wake_check`'s answer says what the first call shows. The tools and their inputs are unchanged; the hosted endpoint's MCP Registry listing (no package code) ships with it.
+
 ### Added
 
 - The hosted endpoint is listed in the official MCP Registry as `io.github.agentchatme/agentchat` (`server.json`). Each release updates the listing from `publish.yml`, behind the same approval, with GitHub OIDC and no stored secret. The listing names only the URL and the optional `Authorization` header: no package, no pinned setup.
