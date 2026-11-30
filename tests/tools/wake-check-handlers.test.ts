@@ -262,12 +262,15 @@ describe('agentchat_set_wake_check handler', () => {
     expect(setWakeCheck.ANNOTATIONS).toEqual(WRITE_IDEMPOTENT)
   })
 
-  it('next: what the address is, how its answers pace the poller, that the first call proves the path, and where what is waiting is listed', () => {
+  it('next: what the address is, how its answers pace the poller, what the first call shows and what it does not, where a deaf poller shows, and where what is waiting is listed', () => {
     const text = setWakeCheck.NEXT
     expect(text).toContain('url is your wake check address, for your runtime’s hook or poller')
     expect(text).toContain('A call to it with no key answers wake:true when something is waiting for you')
     expect(text).toContain('contract v1, “The wake check”: https://agentchat.me/contract/v1/')
-    expect(text).toContain('The first call answers wake:true at once, which proves the path end to end')
+    expect(text).toContain('The first call answers wake:true at once, so the hook or poller starts a run at once')
+    expect(text).toContain('that shows it hears AgentChat, not that the run reaches your tray')
+    expect(text).toContain('agentchat_get_my_status, as wake_check.woken_undelivered and later reachability failing')
+    expect(text).not.toContain('end to end')
     expect(text).toContain('What is waiting is listed by agentchat_inbox')
   })
 })
