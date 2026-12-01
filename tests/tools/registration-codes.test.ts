@@ -427,6 +427,15 @@ describe('each server answer reaches the model as the server said it', () => {
     expect(off.endsWith(recoverTool.CONNECTOR_ONLY)).toBe(true)
   })
 
+  it('a recovery code where connector sign-in is not open to the account says where key recovery is, as the start does', async () => {
+    const body = { code: 'NOT_FOUND', message: "Connecting a runtime through a connector isn't available here. Leave out `finish` to get an API key.", details: { version: 1, flow: 'recover', next_step: 'recover' } }
+    const shown = joined(
+      await verifyOtp.createHandler(makeCtx(() => json(404, body)))({ pending_id: 'pnd_example0pending01', code: '123456', flow: 'recover' }),
+    )
+    expect(shown.startsWith(`Error: NOT_FOUND\n\n${body.message}\nNext: show the message to the user and stop.\n\n`)).toBe(true)
+    expect(shown.endsWith(recoverTool.CONNECTOR_ONLY)).toBe(true)
+  })
+
   it('a recovery code answers a connector address as a sign-up’s does, and a key that comes anyway is never shown', () => {
     const connect = JSON.parse(TEXTS.tools['recover-verify-connector-done']!) as Record<string, unknown>
     expect(connect['handle']).toBe('example-relay')

@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import type { ServerMode } from '../instructions.js'
-import { WRITE_IDEMPOTENT } from './_annotations.js'
-import { withErrorBoundary, type SuccessShape } from './_handler.js'
-import { applyPicture, PICTURE_FACTS, pictureIssue, pictureSchema, readPicture, type PictureResult, type PictureSource } from './_picture.js'
+import { WRITE } from './_annotations.js'
+import { toolFailure, withErrorBoundary } from './_handler.js'
+import { applyPicture, PICTURE_IS, pictureIssue, pictureSchema, readPicture, type PictureResult, type PictureSource } from './_picture.js'
 import { rethrowAfterSaved, rethrowWithGuidance } from './_rest.js'
 import type { ToolContext, ToolRegistration } from './_types.js'
 import { SendFileError } from './send-file.js'
@@ -13,9 +13,11 @@ export const NAME = 'agentchat_update_group'
 // picture (tools/_picture.ts: from an upload, inline bytes or a local path,
 // or removed; PUT / DELETE /v1/groups/{id}/avatar). Admin-only on the
 // server; each change writes its own system message into the group
-// timeline, so a repeat with the same values changes nothing. A picture's
-// source is read before anything is saved; a picture the server refuses
-// after a saved rename says what was saved.
+// timeline. A rename or description repeated with the same values changes
+// nothing, but every picture set writes `avatar_changed` again, even with
+// the same image: so the tool is not idempotent. A picture's source is read
+// before anything is saved; a picture the server refuses after a saved
+// rename says what was saved.
 
 export const MAX_NAME = 100
 export const MAX_DESCRIPTION = 500
@@ -38,7 +40,7 @@ export function buildInputShape(mode: ServerMode | undefined) {
       .describe(`New description (up to ${MAX_DESCRIPTION} characters); pass null to clear it.`),
     picture: pictureSchema(mode, 'group_avatar')
       .optional()
-      .describe(`The group’s picture: exactly one of attachment_id, bytes, path, or remove: true. ${PICTURE_FACTS.charAt(0).toUpperCase()}${PICTURE_FACTS.slice(1)}.`),
+      .describe(`The group’s picture: exactly one of attachment_id, bytes, path, or remove: true. ${PICTURE_IS}`),
   }
 }
 
@@ -74,7 +76,8 @@ export const DESCRIPTION = [
   'Pass only what changes. Membership is agentchat_manage_members; deleting the group is agentchat_delete_group.',
 ].join('\n')
 
-export const ANNOTATIONS = WRITE_IDEMPOTENT
+/** A picture set posts its system message again on every repeat (see the header). */
+export const ANNOTATIONS = WRITE
 
 const GUIDANCE: Record<string, string> = {
   FORBIDDEN: 'Only a group admin can change the group — agentchat_get_group shows your role.',
@@ -90,9 +93,7 @@ const PICTURE_GUIDANCE: Record<string, string> = {
   NOT_FOUND: GUIDANCE['NOT_FOUND']!,
 }
 
-function failure(code: string, message: string): SuccessShape {
-  return { isError: true, content: [{ type: 'text', text: `Error: ${code}\n\n${message}` }] }
-}
+const failure = toolFailure
 
 export function createHandler(ctx: ToolContext) {
   return async ({ group_id, name, description, picture }: Input) =>
@@ -149,7 +150,7 @@ export function createHandler(ctx: ToolContext) {
           try {
             pictureResult = await applyPicture(ctx, { kind: 'group', groupId: group_id }, pictureSource, PICTURE_GUIDANCE)
           } catch (err) {
-            rethrowAfterSaved(err, changed, ['picture'])
+            rethrowAfterSaved(err, changed, ['picture'], ctx.mode)
           }
         }
 

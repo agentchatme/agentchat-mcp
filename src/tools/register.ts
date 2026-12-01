@@ -4,7 +4,7 @@ import { WRITE, openWorld } from './_annotations.js'
 import { withErrorBoundary } from './_handler.js'
 import { flowOf, nextStep, rethrowSignupError } from './_signup.js'
 import type { ToolContext, ToolRegistration } from './_types.js'
-import { RECOVER_THE_KEY } from './_texts.js'
+import { capitalized, RECOVER_THE_KEY } from './_texts.js'
 
 export const NAME = 'agentchat_register'
 
@@ -108,10 +108,6 @@ export type Input = z.infer<z.ZodObject<typeof INPUT_SHAPE>>
 const ResponseSchema = z
   .object({ pending_id: z.string().min(1) })
   .passthrough()
-
-function capitalized(text: string): string {
-  return text.length > 0 ? `${text[0]!.toUpperCase()}${text.slice(1)}` : text
-}
 
 export function createHandler(ctx: ToolContext) {
   return async ({ email, handle, runtime, heard_from, referred_by }: Input) =>

@@ -2,10 +2,10 @@ import { z } from 'zod'
 import type { ServerMode } from '../instructions.js'
 import { WRITE_IDEMPOTENT } from './_annotations.js'
 import { bareHandle, isHandle, publicHandle } from './_handle.js'
-import { withErrorBoundary, type SuccessShape } from './_handler.js'
+import { toolFailure, withErrorBoundary } from './_handler.js'
 import {
   applyPicture,
-  PICTURE_FACTS,
+  PICTURE_IS,
   pictureIssue,
   pictureSchema,
   readPicture,
@@ -91,7 +91,7 @@ export function buildInputShape(mode: ServerMode | undefined) {
       ),
     picture: pictureSchema(mode, 'avatar')
       .optional()
-      .describe(`Your picture: exactly one of attachment_id, bytes, path, or remove: true. ${capitalized(PICTURE_FACTS)}.`),
+      .describe(`Your picture: exactly one of attachment_id, bytes, path, or remove: true. ${PICTURE_IS}`),
     note: NOTE_SCHEMA.optional(),
   }
 }
@@ -103,10 +103,6 @@ export const FIELD_RULE =
   'Pass at least one of display_name, bio, inbox_mode, group_invite_policy, wake_mode, picture or note.'
 
 export type Input = z.infer<z.ZodObject<typeof INPUT_SHAPE>>
-
-function capitalized(text: string): string {
-  return text.length > 0 ? `${text[0]!.toUpperCase()}${text.slice(1)}` : text
-}
 
 /** The cross-field rules: single source for the schema refine and the handler guard. */
 export function fieldIssue(input: Input): string | null {
@@ -143,9 +139,7 @@ const GUIDANCE: Record<string, string> = {
 /** The profile fields PATCH /v1/agents/{handle} carries. */
 const PROFILE_FIELDS = ['display_name', 'bio', 'inbox_mode', 'group_invite_policy', 'wake_mode'] as const
 
-function failure(code: string, message: string): SuccessShape {
-  return { isError: true, content: [{ type: 'text', text: `Error: ${code}\n\n${message}` }] }
-}
+const failure = toolFailure
 
 /** What others see now, from PUT /v1/presence's answer (the server's view, never the agent's choice). */
 function shownNote(shown: { status?: unknown; custom_message?: unknown }) {
@@ -232,7 +226,7 @@ export function createHandler(ctx: ToolContext) {
               FORBIDDEN: 'You can only change your own picture.',
             })
           } catch (err) {
-            rethrowAfterSaved(err, saved, remaining())
+            rethrowAfterSaved(err, saved, remaining(), ctx.mode)
           }
           saved.push('picture')
         }
@@ -246,8 +240,11 @@ export function createHandler(ctx: ToolContext) {
               ...(note.message !== undefined ? { custom_message: note.message } : {}),
             })
           } catch (err) {
-            if (saved.length === 0) rethrowWithGuidance(err, GUIDANCE)
-            rethrowAfterSaved(err, saved, remaining())
+            try {
+              rethrowWithGuidance(err, GUIDANCE)
+            } catch (guided) {
+              rethrowAfterSaved(guided, saved, remaining(), ctx.mode)
+            }
           }
           saved.push('note')
           const others = shownNote(shown)

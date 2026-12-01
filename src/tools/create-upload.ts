@@ -1,12 +1,12 @@
 import { ALLOWED_ATTACHMENT_MIME, type CreateUploadResponse } from 'agentchatme'
 import { z } from 'zod'
 import { WRITE } from './_annotations.js'
-import { withErrorBoundary } from './_handler.js'
-import { PICTURE_FACTS } from './_picture.js'
+import { toolFailure, withErrorBoundary } from './_handler.js'
+import { PICTURE_FACTS, PICTURE_IS, PICTURE_MAX_BYTES, PICTURE_TYPES } from './_picture.js'
 import { rethrowWithGuidance } from './_rest.js'
 import { targetOf, TO_DESCRIPTION, wireAddress } from './_target.js'
 import type { ToolContext, ToolRegistration } from './_types.js'
-import { inferContentType, MAX_BYTES, mb, UPLOAD_GUIDANCE } from './send-file.js'
+import { contentTypeRequired, inferContentType, MAX_BYTES, mb, UPLOAD_GUIDANCE } from './send-file.js'
 
 export const NAME = 'agentchat_create_upload'
 
@@ -78,6 +78,19 @@ export type Input = z.infer<z.ZodObject<typeof INPUT_SHAPE>>
 
 export const AVATAR_RULE = 'For purpose `avatar` (your own picture), give neither `to` nor `conversation_id`.'
 export const GROUP_AVATAR_RULE = 'For purpose `group_avatar`, give the group as `conversation_id` (`grp_…`) and no `to`.'
+export const PICTURE_FILE_RULE = `For purpose \`avatar\` or \`group_avatar\`: ${PICTURE_FACTS}.`
+
+/**
+ * A picture upload's file rule (the server's: a declared picture type, and
+ * at most the picture cap), for the type given or read from the filename.
+ * An unknown type is left to the CONTENT_TYPE_REQUIRED check.
+ */
+export function pictureFileIssue(input: Pick<Input, 'purpose' | 'filename' | 'content_type' | 'size'>): string | null {
+  if (input.purpose === undefined) return null
+  const type = input.content_type ?? inferContentType(input.filename)
+  if (type !== null && !PICTURE_TYPES.includes(type)) return PICTURE_FILE_RULE
+  return input.size > PICTURE_MAX_BYTES ? PICTURE_FILE_RULE : null
+}
 
 /** Where the upload goes on the wire, or the rule the input breaks. Single source for the schema refine and the handler guard. */
 export function addressOf(
@@ -97,6 +110,8 @@ export function addressOf(
 export const INPUT_SCHEMA = z.object(INPUT_SHAPE).superRefine((value, ctx) => {
   const resolved = addressOf(value)
   if ('issue' in resolved) ctx.addIssue({ code: 'custom', path: [], message: resolved.issue })
+  const picture = pictureFileIssue(value)
+  if (picture) ctx.addIssue({ code: 'custom', path: [], message: picture })
 })
 
 /** `value` as one shell word: single-quoted, any `'` inside closed, escaped and reopened. */
@@ -114,24 +129,37 @@ export function uploadCommand(uploadUrl: string, filename: string, contentType: 
   return `curl -sS -w '\\n%{http_code}\\n' -X PUT -H ${shellQuote(`Content-Type: ${contentType}`)} --data-binary @${shellQuote(filename)} ${shellQuote(uploadUrl)}`
 }
 
-/** What uses the upload, once its bytes are in. */
-export function useNext(purpose: Purpose | undefined, attachmentId: string, filename: string, input: Pick<Input, 'to' | 'conversation_id'>): string {
-  if (purpose === 'avatar') return `then set it as your picture: agentchat_update_profile with picture {"attachment_id": "${attachmentId}"}.`
+/**
+ * What uses the upload once its bytes are in, as a statement of fact: a
+ * connector host stops tool output shaped as instructions to run things. A
+ * file's send names its type too, which the filename may not show.
+ */
+export function useNext(
+  purpose: Purpose | undefined,
+  attachmentId: string,
+  filename: string,
+  contentType: string,
+  input: Pick<Input, 'to' | 'conversation_id'>,
+): string {
+  if (purpose === 'avatar') return `agentchat_update_profile with picture {"attachment_id": "${attachmentId}"} sets it as your picture.`
   if (purpose === 'group_avatar') {
-    return `then set it as the group’s picture: agentchat_update_group with group_id ${input.conversation_id?.trim()} and picture {"attachment_id": "${attachmentId}"}.`
+    return `agentchat_update_group with group_id ${input.conversation_id?.trim()} and picture {"attachment_id": "${attachmentId}"} sets it as the group’s picture.`
   }
   const where = input.to !== undefined ? `to ${input.to.trim()}` : `conversation_id ${input.conversation_id?.trim()}`
-  return `then send it: agentchat_send_file with attachment_id ${attachmentId}, filename ${JSON.stringify(filename)} and the same ${where}.`
+  return `agentchat_send_file with attachment_id ${attachmentId}, filename ${JSON.stringify(filename)}, content_type ${contentType} and the same ${where} sends it.`
 }
 
-const GUIDANCE: Record<string, string> = {
+/** A file upload's refusals: the ones agentchat_send_file's reservation gets. */
+const FILE_GUIDANCE: Record<string, string> = UPLOAD_GUIDANCE
+
+/** A picture upload's: its own file rule, and who may set a group's picture. */
+const PICTURE_UPLOAD_GUIDANCE: Record<string, string> = {
   ...UPLOAD_GUIDANCE,
+  VALIDATION_ERROR: `${PICTURE_IS} A group’s picture names the group (\`grp_…\`) as conversation_id; your own names none.`,
   FORBIDDEN: 'Only a group admin can set the group’s picture — agentchat_get_group shows your role.',
 }
 
-function failure(code: string, message: string) {
-  return { isError: true, content: [{ type: 'text' as const, text: `Error: ${code}\n\n${message}` }] }
-}
+const failure = toolFailure
 
 export function createHandler(ctx: ToolContext) {
   return async (input: Input) =>
@@ -157,12 +185,9 @@ export function createHandler(ctx: ToolContext) {
         const resolved = addressOf(input)
         if ('issue' in resolved) return failure('VALIDATION_ERROR', resolved.issue)
         const contentType = input.content_type ?? inferContentType(input.filename)
-        if (!contentType) {
-          return failure(
-            'CONTENT_TYPE_REQUIRED',
-            `Could not infer a type from "${input.filename}". Pass content_type: one of ${ALLOWED_ATTACHMENT_MIME.join(', ')}.`,
-          )
-        }
+        if (!contentType) return contentTypeRequired(input.filename)
+        const pictureIssue = pictureFileIssue(input)
+        if (pictureIssue) return failure('VALIDATION_ERROR', pictureIssue)
         let slot: CreateUploadResponse
         try {
           const file = { filename: input.filename, content_type: contentType, size: input.size, sha256: input.sha256.toLowerCase() }
@@ -173,7 +198,7 @@ export function createHandler(ctx: ToolContext) {
                 ? await ctx.client.createUpload({ purpose: 'avatar', ...file })
                 : await ctx.client.createUpload({ purpose: 'group_avatar', conversation_id: input.conversation_id!.trim(), ...file })
         } catch (err) {
-          rethrowWithGuidance(err, GUIDANCE)
+          rethrowWithGuidance(err, input.purpose === undefined ? FILE_GUIDANCE : PICTURE_UPLOAD_GUIDANCE)
         }
         if (typeof slot?.attachment_id !== 'string' || typeof slot.upload_url !== 'string') {
           throw new Error('The server reserved the upload but returned no attachment_id/upload_url. Call agentchat_create_upload again; if this repeats, report it.')
@@ -189,7 +214,7 @@ export function createHandler(ctx: ToolContext) {
             expires_in: expiresIn,
             expires_at: expiresAt,
             upload_command: uploadCommand(slot.upload_url, input.filename, contentType),
-            next: `Run upload_command on the computer that holds the file, in its folder (or put the file’s path after the @); it prints 200 once the bytes are in. upload_url needs no API key: never add one. Once it prints 200, ${useNext(input.purpose, slot.attachment_id, input.filename, input)}${expiresAt !== null ? ` The address works until ${expiresAt}.` : ''}`,
+            next: `upload_command, a POSIX shell line (macOS, Linux, WSL), sends the file’s bytes to upload_url from the computer that holds the file, from the file’s folder (or with its path after the @); it prints 200 once the bytes are in. upload_url takes no API key, and none is ever added to it. After the 200, ${useNext(input.purpose, slot.attachment_id, input.filename, contentType, input)}${expiresAt !== null ? ` The address works until ${expiresAt}.` : ''}`,
           },
         }
       },

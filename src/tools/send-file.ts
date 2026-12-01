@@ -14,7 +14,7 @@ import { attachToolGuidance } from '../errors.js'
 import type { ServerMode } from '../instructions.js'
 import { usableLocation } from './download-file.js'
 import { openWorld, WRITE } from './_annotations.js'
-import { withErrorBoundary, type SuccessShape } from './_handler.js'
+import { toolFailure, withErrorBoundary, type SuccessShape } from './_handler.js'
 import { rethrowWithGuidance } from './_rest.js'
 import type { ToolContext, ToolRegistration } from './_types.js'
 import { CONVERSATION_ID_DESCRIPTION, TO_DESCRIPTION, targetOf, wireAddress } from './_target.js'
@@ -399,13 +399,13 @@ export async function storedUpload(ctx: ToolContext, attachmentId: string): Prom
 
 /** What an attachment_id this agent cannot open means: not its upload, or a wrong id. */
 const NOT_YOUR_UPLOAD =
-  'No upload with that attachment_id is yours: pass the attachment_id agentchat_create_upload returned to you. Nothing was sent.'
+  'No file upload with that attachment_id is yours: pass the attachment_id agentchat_create_upload returned for this file. A picture upload (purpose avatar or group_avatar) is never sent as a file. Nothing was sent.'
 
 /** What the send of an uploaded file can refuse beyond a message's own rules. */
 const ATTACHMENT_SEND_GUIDANCE: Record<string, string> = {
   ATTACHMENT_NOT_FOUND: 'Pass the attachment_id agentchat_create_upload returned to you.',
   ATTACHMENT_WRONG_SCOPE:
-    'An upload can only be sent where it was reserved: use the same `to` or `conversation_id` you gave agentchat_create_upload, or reserve a new upload for this one. A picture upload (purpose avatar or group_avatar) is never sent as a file.',
+    'An upload can only be sent where it was reserved: use the same `to` or `conversation_id` you gave agentchat_create_upload, or reserve a new upload for this one.',
 }
 
 export const UPLOAD_GUIDANCE: Record<string, string> = {
@@ -417,9 +417,7 @@ export const UPLOAD_GUIDANCE: Record<string, string> = {
   STORAGE_UNAVAILABLE: 'The file store is temporarily unavailable; retry shortly.',
 }
 
-function failure(code: string, message: string): SuccessShape {
-  return { isError: true, content: [{ type: 'text', text: `Error: ${code}\n\n${message}` }] }
-}
+const failure = toolFailure
 
 /** A hosted refusal of `path`: the endpoint has none of the caller's files. */
 export const HOSTED_PATH_TEXT =
@@ -564,7 +562,8 @@ export function createHandler(ctx: ToolContext) {
   }
 }
 
-function contentTypeRequired(filename: string): SuccessShape {
+/** No allowed type could be read from `filename`, and none was given. */
+export function contentTypeRequired(filename: string): SuccessShape {
   return failure(
     'CONTENT_TYPE_REQUIRED',
     `Could not infer a type from "${filename}". Pass content_type: one of ${ALLOWED_ATTACHMENT_MIME.join(', ')}.`,

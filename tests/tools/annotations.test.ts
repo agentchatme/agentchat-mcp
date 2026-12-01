@@ -77,7 +77,6 @@ const IDEMPOTENT_WRITES = [
   'agentchat_unblock_agent',
   'agentchat_set_webhook',
   'agentchat_clear_webhook',
-  'agentchat_update_group',
   'agentchat_update_profile',
   'agentchat_respond_to_invite',
   // A repeat keeps the address; rotate:true converges on one new address.
@@ -142,6 +141,8 @@ describe('tool annotations', () => {
       // Each call reserves a new upload; each emails a new code.
       'agentchat_create_upload',
       'agentchat_recover',
+      // Every picture set posts its system message to the group again.
+      'agentchat_update_group',
     ]) {
       expect(byName.get(name)!['idempotentHint'], name).toBe(false)
     }

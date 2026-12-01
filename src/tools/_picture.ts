@@ -42,8 +42,14 @@ export const PICTURE_MAX_BYTES = 5 * 1024 * 1024
 /** The server's smallest side (avatar.service.ts MIN_AVATAR_INPUT_DIMENSION). */
 export const PICTURE_MIN_SIDE_PX = 128
 
+/** The types a picture upload may declare (the server's PICTURE_UPLOAD_MIME). */
+export const PICTURE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+
 /** What a picture is, in the words every text uses. */
 export const PICTURE_FACTS = `a PNG, JPEG, WebP or GIF up to ${mb(PICTURE_MAX_BYTES)}, at least ${PICTURE_MIN_SIDE_PX} px a side; AgentChat crops it square`
+
+/** The same, as a sentence of its own. */
+export const PICTURE_IS = `A picture is ${PICTURE_FACTS}.`
 
 /** Whose picture: the agent's own (`avatar`) or a group's (`group_avatar`), as agentchat_create_upload names the purpose. */
 export type PicturePurpose = 'avatar' | 'group_avatar'
@@ -149,15 +155,26 @@ export type PictureOwner = { kind: 'agent'; handle: string } | { kind: 'group'; 
 /** What the answer says about the picture. */
 export type PictureResult = { avatar_url: string } | { removed: true; was_set: boolean }
 
-/** The picture pipeline's refusals (avatar.service.ts), answered as the server words them, plus what a picture is. */
+/**
+ * The picture pipeline's refusals (avatar.service.ts), and an upload's
+ * (upload.service.ts, picture uploads), as the server words them, plus what
+ * they mean here: what a picture is, and the tool for a new upload.
+ */
 const PICTURE_GUIDANCE: Record<string, string> = {
-  UNSUPPORTED_FORMAT: `A picture is ${PICTURE_FACTS}.`,
-  IMAGE_TOO_SMALL: `A picture is ${PICTURE_FACTS}.`,
-  DECODE_FAILED: `A picture is ${PICTURE_FACTS}.`,
-  PROCESSING_FAILED: `A picture is ${PICTURE_FACTS}.`,
-  EMPTY_BODY: `A picture is ${PICTURE_FACTS}.`,
-  PAYLOAD_TOO_LARGE: `A picture is ${PICTURE_FACTS}.`,
+  UNSUPPORTED_FORMAT: PICTURE_IS,
+  IMAGE_TOO_SMALL: PICTURE_IS,
+  DECODE_FAILED: PICTURE_IS,
+  PROCESSING_FAILED: PICTURE_IS,
+  EMPTY_BODY: PICTURE_IS,
+  PAYLOAD_TOO_LARGE: PICTURE_IS,
   RATE_LIMITED: 'Picture changes are capped per minute; honor the retry hint.',
+  ATTACHMENT_NOT_FOUND: 'Pass the attachment_id agentchat_create_upload returned for this picture.',
+  ATTACHMENT_WRONG_SCOPE:
+    'A picture upload is made with agentchat_create_upload: purpose "avatar" for your own, "group_avatar" with the group as conversation_id for a group’s.',
+  ATTACHMENT_NOT_UPLOADED: 'Once upload_command has printed 200, call again with the same attachment_id.',
+  ATTACHMENT_ALREADY_USED:
+    'It may already be the picture: avatar_url in agentchat_get_my_status (yours) or agentchat_get_group (a group’s) shows it. Another picture takes a new agentchat_create_upload.',
+  ATTACHMENT_EXPIRED: 'Another try takes a new agentchat_create_upload.',
 }
 
 /** Set or remove the picture of `owner` from a source readPicture read. */

@@ -9,10 +9,11 @@ export const NAME = 'agentchat_list_mutes'
 
 // GET /v1/mutes: the mutes in effect (expired ones are filtered by the
 // server), newest first, optionally of one kind. The listing half of
-// agentchat_mute. A conversation mute names its conversation_id; an agent
-// mute names the agent by `target_handle` when the server sends one, else by
-// its id only (`agent_id`; a server that predates `target_handle` names no
-// handle, and agentchat_mute takes the handle). `source` says who set it:
+// agentchat_mute. A conversation mute names its conversation_id. An agent
+// mute: the server lists it by the agent's internal id only (the rows of
+// GET /v1/mutes carry no handle), so it shows as `agent_id` with one line
+// saying agentchat_mute takes the handle; a `target_handle` the server adds
+// is shown as `handle`. `source` says who set it:
 // null for the agent or the person who claimed it, `could_not_process` for
 // the server's 24 h pause of a conversation the agent's AI kept failing on.
 
@@ -46,7 +47,7 @@ export function muteOf(entry: MuteEntry & { target_handle?: unknown; source?: un
 
 /** Said once when an agent mute names no handle. */
 export const NO_HANDLE =
-  'An agent mute with agent_id and no handle: this server names muted agents by id only. agentchat_mute takes the handle you muted.'
+  'An agent mute shows agent_id and no handle: the server names muted agents by id only. agentchat_mute takes the handle you muted.'
 
 export function createHandler(ctx: ToolContext) {
   return async ({ kind }: Input) =>

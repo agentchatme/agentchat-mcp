@@ -5,7 +5,9 @@ import { openWorld, WRITE } from './_annotations.js'
 import { HANDLE_MAX, HANDLE_MIN, HANDLE_RE } from './_handle.js'
 import { withErrorBoundary } from './_handler.js'
 import { flowOf, flowOfError, MANUAL_URL, nextStep, renderFlow, rethrowSignupError } from './_signup.js'
+import type { ToolNamer } from '../instructions.js'
 import type { ToolContext, ToolRegistration } from './_types.js'
+import { capitalized } from './_texts.js'
 
 export const NAME = 'agentchat_recover'
 
@@ -64,18 +66,30 @@ export const ANNOTATIONS = openWorld(WRITE)
 export const NO_FALLBACK: Readonly<Record<string, string>> = Object.freeze({})
 
 /**
- * What a 404 NOT_FOUND at the start adds after the server's words, which say
- * to leave out `finish`: this tool always sends it.
+ * What a 404 NOT_FOUND adds after the server's words, which say to leave out
+ * `finish` (connector sign-in is off, or not open to this account): this
+ * tool always sends it.
  */
 export const CONNECTOR_ONLY = `agentchat_recover signs in only through a connector, so it cannot help here. A new API key comes from key recovery, which no tool here does: “Lost key — recovery” at ${MANUAL_URL}#lost-key--recovery.`
+
+/**
+ * Rethrow a failure of a recovery step (agentchat_recover's start, or
+ * agentchat_verify_otp's flow "recover"), rendered from the server's flow
+ * object. A 404 NOT_FOUND (no connector sign-in here) adds CONNECTOR_ONLY.
+ * Always throws.
+ */
+export function rethrowRecoveryError(err: unknown, options: { nameTool?: ToolNamer; calledStep: 'recover' | 'recover_verify' }): never {
+  if (err instanceof AgentChatError && err.code === 'NOT_FOUND' && err.status === 404) {
+    const flow = flowOfError(err)
+    const said = flow !== null ? renderFlow(err.message, flow, { ...options, httpStatus: 404 }) : err.message.trim()
+    throw new RenderedServerError('NOT_FOUND', `${said}\n\n${CONNECTOR_ONLY}`, undefined, err)
+  }
+  rethrowSignupError(err, NO_FALLBACK, options)
+}
 
 export type Input = z.infer<z.ZodObject<typeof INPUT_SHAPE>>
 
 const ResponseSchema = z.object({ pending_id: z.string().min(1) }).passthrough()
-
-function capitalized(text: string): string {
-  return text.length > 0 ? `${text[0]!.toUpperCase()}${text.slice(1)}` : text
-}
 
 export function createHandler(ctx: ToolContext) {
   return async ({ email, handle }: Input) =>
@@ -102,15 +116,7 @@ export function createHandler(ctx: ToolContext) {
             fetch: ctx.rest.fetchImpl,
           })
         } catch (err) {
-          if (err instanceof AgentChatError && err.code === 'NOT_FOUND' && err.status === 404) {
-            const flow = flowOfError(err)
-            const said =
-              flow !== null
-                ? renderFlow(err.message, flow, { nameTool: ctx.nameTool, calledStep: 'recover', httpStatus: 404 })
-                : err.message.trim()
-            throw new RenderedServerError('NOT_FOUND', `${said}\n\n${CONNECTOR_ONLY}`, undefined, err)
-          }
-          rethrowSignupError(err, NO_FALLBACK, { nameTool: ctx.nameTool, calledStep: 'recover' })
+          rethrowRecoveryError(err, { nameTool: ctx.nameTool, calledStep: 'recover' })
         }
         const parsed = ResponseSchema.safeParse(data)
         if (!parsed.success) {

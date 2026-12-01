@@ -4,7 +4,7 @@ import { WRITE } from './_annotations.js'
 import { withErrorBoundary } from './_handler.js'
 import { isUnreadAnswer, watchAnswers } from './_rest.js'
 import { flowOf, rethrowSignupError } from './_signup.js'
-import { NO_FALLBACK } from './recover.js'
+import { rethrowRecoveryError } from './recover.js'
 import type { ToolContext, ToolRegistration } from './_types.js'
 import { RECOVER_THE_KEY } from './_texts.js'
 
@@ -24,7 +24,9 @@ export const INPUT_SHAPE = {
   flow: z
     .enum(FLOWS)
     .optional()
-    .describe('Whose code this is: `register` (the default), from agentchat_register, or `recover`, from agentchat_recover.'),
+    .describe(
+      'Whose code this is: `register` (the default), from agentchat_register, or `recover`, from agentchat_recover. A pending_id from a key recovery started elsewhere (over HTTP, or by a command-line tool) replaces the API key when its code is right, and this tool never shows a key.',
+    ),
 }
 
 export const DESCRIPTION = [
@@ -345,7 +347,7 @@ async function verifyRecovery(ctx: ToolContext, pendingId: string, code: string)
     })
   } catch (err) {
     if (watch.answeredBody() === undefined && !isUnreadAnswer(err, watch.answeredEmpty())) {
-      rethrowSignupError(err, NO_FALLBACK, { nameTool: ctx.nameTool, calledStep: 'recover_verify' })
+      rethrowRecoveryError(err, { nameTool: ctx.nameTool, calledStep: 'recover_verify' })
     }
   }
   const body = watch.answeredBody()

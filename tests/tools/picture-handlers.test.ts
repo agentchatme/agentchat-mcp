@@ -145,6 +145,33 @@ describe('agentchat_update_profile: the picture', () => {
   })
 })
 
+describe('agentchat_update_profile: refusals after a part was saved, and an upload’s own', () => {
+  it('a 5xx after the profile was saved keeps the saved line (the mapper’s fixed text would drop it)', async () => {
+    const { impl } = profileNetwork((call) =>
+      call.method === 'PUT' && pathOf(call) === '/v1/agents/scout/avatar'
+        ? json(503, { code: 'STORAGE_UNAVAILABLE', message: 'Storage backend could not read the upload' })
+        : undefined,
+    )
+    const result = await updateProfile.createHandler(ctxFor(impl))({ bio: 'I scout.', picture: { attachment_id: 'att_pic' }, note: { busy: true } })
+    expect(result.isError).toBe(true)
+    const text = firstText(result)
+    expect(text.startsWith('Error: SERVER_ERROR\n\n')).toBe(true)
+    expect(text).toContain('Saved by this call: bio. Not changed: picture, note.')
+  })
+
+  it('an upload already used: the server’s words, and where the picture shows', async () => {
+    const { impl } = profileNetwork((call) =>
+      call.method === 'PUT' && pathOf(call) === '/v1/agents/scout/avatar'
+        ? json(409, { code: 'ATTACHMENT_ALREADY_USED', message: 'This upload already set a picture. Each upload sets one: reserve a new one to set another.' })
+        : undefined,
+    )
+    const result = await updateProfile.createHandler(ctxFor(impl, 'hosted'))({ picture: { attachment_id: 'att_pic' } })
+    const text = firstText(result)
+    expect(text.startsWith('Error: ATTACHMENT_ALREADY_USED\n\nThis upload already set a picture.')).toBe(true)
+    expect(text).toContain('avatar_url in agentchat_get_my_status')
+  })
+})
+
 describe('agentchat_update_profile: the note', () => {
   it('busy and a message: PUT /v1/presence; the answer says what others see', async () => {
     const { impl, calls } = profileNetwork()

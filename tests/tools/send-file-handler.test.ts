@@ -459,7 +459,7 @@ describe('agentchat_send_file: an upload made with agentchat_create_upload (atta
     const result = await sendFile.createHandler(makeRealCtx(impl))({ to: '@bob', attachment_id: 'att_other', filename: 'q2.pdf' })
     expect(result.isError).toBe(true)
     expect(firstText(result)).toBe(
-      'Error: NOT_FOUND\n\nNo upload with that attachment_id is yours: pass the attachment_id agentchat_create_upload returned to you. Nothing was sent.',
+      'Error: NOT_FOUND\n\nNo file upload with that attachment_id is yours: pass the attachment_id agentchat_create_upload returned for this file. A picture upload (purpose avatar or group_avatar) is never sent as a file. Nothing was sent.',
     )
     expect(calls).toHaveLength(1)
   })
