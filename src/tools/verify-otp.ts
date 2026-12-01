@@ -4,20 +4,29 @@ import { WRITE } from './_annotations.js'
 import { withErrorBoundary } from './_handler.js'
 import { isUnreadAnswer, watchAnswers } from './_rest.js'
 import { flowOf, rethrowSignupError } from './_signup.js'
+import { rethrowRecoveryError } from './recover.js'
 import type { ToolContext, ToolRegistration } from './_types.js'
 import { RECOVER_THE_KEY } from './_texts.js'
 
 export const NAME = 'agentchat_verify_otp'
 
+export const FLOWS = ['register', 'recover'] as const
+
 export const INPUT_SHAPE = {
   pending_id: z
     .string()
     .min(1)
-    .describe('The pending_id returned by agentchat_register.'),
+    .describe('The pending_id returned by agentchat_register (or agentchat_recover).'),
   code: z
     .string()
     .regex(/^[0-9]{6}$/, 'the 6-digit numeric code from the verification email')
     .describe('The 6-digit verification code from the email (digits only).'),
+  flow: z
+    .enum(FLOWS)
+    .optional()
+    .describe(
+      'Whose code this is: `register` (the default), from agentchat_register, or `recover`, from agentchat_recover. A pending_id from a key recovery started elsewhere (over HTTP, or by a command-line tool) replaces the API key when its code is right, and this tool never shows a key.',
+    ),
 }
 
 export const DESCRIPTION = [
@@ -25,7 +34,7 @@ export const DESCRIPTION = [
   '',
   'On success this mints the account’s API key, shown EXACTLY ONCE, together with the registered handle; it cannot be retrieved again (only rotated later). A local stdio server saves the key in its own home’s credentials file (owner-only) and does not show it: its tools use it from the next call. The hosted endpoint returns it: store it at once where only your MCP client reads it — the answer says how — never on a command line, in an environment variable or in a chat message.',
   '',
-  'A sign-up started with finish "connector" (over HTTP; agentchat_register starts none) gives no key: its answer carries the server’s message and connect, whose mcp_url is the address of a connector for the account. That address signs in once, until connect.expires_at, and works only exactly as given.',
+  'A sign-up started with finish "connector" (over HTTP; agentchat_register starts none), and every agentchat_recover code (flow "recover"), gives no key: the answer carries the server’s message and connect, whose mcp_url is the address of a connector for the account. That address signs in once, until connect.expires_at, and works only exactly as given.',
   '',
   'Every error gives the server’s message and, unless the server failed, the call to make next (its `Next:` line); follow it. One exception only you can know: if an earlier agentchat_verify_otp returned your key or connect, use it; if it got no answer, or an answer with neither a key nor connect, the account may exist: recover its key with the handle and email, and do not register another handle (https://agentchat.me/skill.md#lost-key--recovery).',
 ].join('\n')
@@ -85,7 +94,7 @@ const ResponseSchema = z
   .passthrough()
 
 export function createHandler(ctx: ToolContext) {
-  return async ({ pending_id, code }: Input) =>
+  return async ({ pending_id, code, flow }: Input) =>
     withErrorBoundary(
       {
         toolName: NAME,
@@ -93,11 +102,12 @@ export function createHandler(ctx: ToolContext) {
         mode: ctx.mode,
         notices: ctx.notices,
         // Never log the OTP code — it is a live credential for ~minutes.
-        args: { pending_id },
+        args: { pending_id, flow: flow ?? 'register' },
         semaphore: ctx.semaphore,
         inflight: ctx.inflight,
       },
       async () => {
+        if (flow === 'recover') return verifyRecovery(ctx, pending_id, code)
         // The SDK's static verify call: no API key on the wire and one
         // attempt only — codes are single-use, so a retried POST could burn
         // the attempt. The session's fetch carries the product identity.
@@ -253,10 +263,13 @@ export function connectAnswerOf(body: unknown): Record<string, unknown> | null {
   return isRecord(body) && body['next_step'] === 'connect' ? body : null
 }
 
+/** Which code a connect answer came from: a connector sign-up's, or an agentchat_recover sign-in's. */
+export type ConnectFlow = 'register' | 'recover'
+
 /** What the connect answer adds to the server's words: that no key comes, and what the address is. */
-export function connectFacts(expiresAt: unknown): string {
+export function connectFacts(expiresAt: unknown, flow: ConnectFlow = 'register'): string {
   const until = nonEmpty(expiresAt)
-  return `No API key comes with this sign-up: the next step is a connector at connect.mcp_url. That address signs in once${until !== undefined ? `, until ${until} (connect.expires_at),` : ''} and works only exactly as given.`
+  return `No API key comes with this ${flow === 'recover' ? 'sign-in' : 'sign-up'}: the next step is a connector at connect.mcp_url. That address signs in once${until !== undefined ? `, until ${until} (connect.expires_at),` : ''} and works only exactly as given.`
 }
 
 /** What a connect answer must carry to be used: the address, and the handle it signs in as. */
@@ -268,8 +281,13 @@ const CONNECT_PART: Readonly<Record<ConnectPart, string>> = {
 }
 
 /** A connect answer without its address or its handle: it cannot be used, and no key came either. */
-export function connectMalformed(missing: ConnectPart): string {
-  return `The server reported success with next_step connect (the answer of a connector sign-up, which gives no API key) but returned no ${CONNECT_PART[missing]}: the answer is malformed. The account exists (verifying again answers EXPIRED: the registration is used up), so registering this handle again answers HANDLE_TAKEN. A recovery started with finish "connector" answers a new connector address for the same account; no tool here starts one. Over HTTP: POST /v1/agents/recover {"email","handle","finish":"connector"}, then POST /v1/agents/recover/verify {"pending_id","code"}, on https://api.agentchat.me (or AGENTCHAT_API_BASE when set). This is a fault on the server’s side, and support@agentchat.me is where it is reported.`
+export function connectMalformed(missing: ConnectPart, flow: ConnectFlow = 'register'): string {
+  const head = `The server reported success with next_step connect (the answer of a connector sign-${flow === 'recover' ? 'in' : 'up'}, which gives no API key) but returned no ${CONNECT_PART[missing]}: the answer is malformed.`
+  const after =
+    flow === 'recover'
+      ? 'The code is used up: agentchat_recover with the handle and email sends a new code, whose answer is a new connector address.'
+      : 'The account exists (verifying again answers EXPIRED: the registration is used up), so registering this handle again answers HANDLE_TAKEN. agentchat_recover with the handle and email answers a new connector address for the same account.'
+  return `${head} ${after} This is a fault on the server’s side, and support@agentchat.me is where it is reported.`
 }
 
 /**
@@ -278,13 +296,16 @@ export function connectMalformed(missing: ConnectPart): string {
  * facts (`important`, as in the key's answer). No key, so nothing is saved
  * and there is no `store_the_key`.
  */
-export function connectResult(answer: Record<string, unknown>): { type: 'json'; value: Record<string, unknown> } {
+export function connectResult(
+  answer: Record<string, unknown>,
+  flow: ConnectFlow = 'register',
+): { type: 'json'; value: Record<string, unknown> } {
   const connect = answer['connect']
-  if (!isRecord(connect) || nonEmpty(connect['mcp_url']) === undefined) throw new Error(connectMalformed('connect.mcp_url'))
-  // The handle as the SDK reads it: agent.handle (register), else handle.
+  if (!isRecord(connect) || nonEmpty(connect['mcp_url']) === undefined) throw new Error(connectMalformed('connect.mcp_url', flow))
+  // The handle as the SDK reads it: agent.handle (register), else handle (recover).
   const agent = answer['agent']
   const handle = (isRecord(agent) ? nonEmpty(agent['handle']) : undefined) ?? nonEmpty(answer['handle'])
-  if (handle === undefined) throw new Error(connectMalformed('agent.handle'))
+  if (handle === undefined) throw new Error(connectMalformed('agent.handle', flow))
   const message = nonEmpty(answer['message'])
   const claim: Record<string, unknown> = {}
   for (const key of CLAIM_LINK_FIELDS) if (answer[key] !== undefined) claim[key] = answer[key]
@@ -296,9 +317,46 @@ export function connectResult(answer: Record<string, unknown>): { type: 'json'; 
       handle,
       connect,
       ...claim,
-      important: connectFacts(connect['expires_at']),
+      important: connectFacts(connect['expires_at'], flow),
     },
   }
+}
+
+// ─── flow "recover": agentchat_recover's code ───────────────────────────────
+//
+// POST /v1/agents/recover/verify for a recovery agentchat_recover started,
+// always with `finish: "connector"`: the right code answers `next_step:
+// "connect"` and a connector address, rendered exactly as a connector
+// sign-up's (connectResult). The server decides that by the pending code, so
+// no key comes; should one come anyway (a server that ignored `finish`), it
+// is never shown: no tool here returns a recovered key.
+
+/** The answer when a recovery's code gave a key in place of a connector address: the key is not shown. */
+export const KEY_NOT_SHOWN = `The server replaced the account’s API key instead of answering a connector address (it did not take finish "connector"): the old key no longer works, and this answer does not show the new one. ${RECOVER_THE_KEY}`
+
+async function verifyRecovery(ctx: ToolContext, pendingId: string, code: string) {
+  const watch = watchAnswers(ctx.rest.fetchImpl)
+  try {
+    // One attempt only: codes are single-use. The SDK's result is not read
+    // (it would hold a key, should one come); the answer is judged as it
+    // came (watchAnswers).
+    await AgentChatClient.recoverVerify(pendingId, code, {
+      baseUrl: ctx.rest.apiBase,
+      fetch: watch.fetch,
+      finish: 'connector',
+    })
+  } catch (err) {
+    if (watch.answeredBody() === undefined && !isUnreadAnswer(err, watch.answeredEmpty())) {
+      rethrowRecoveryError(err, { nameTool: ctx.nameTool, calledStep: 'recover_verify' })
+    }
+  }
+  const body = watch.answeredBody()
+  const connector = connectAnswerOf(body)
+  if (connector !== null) return connectResult(connector, 'recover')
+  if (isRecord(body) && typeof body['api_key'] === 'string') throw new Error(KEY_NOT_SHOWN)
+  throw new Error(
+    'The server reported success but answered no connector address (connect): the answer is malformed, and the code is used up. agentchat_recover with the handle and email sends a new code. This is a fault on the server’s side, and support@agentchat.me is where it is reported.',
+  )
 }
 
 /**

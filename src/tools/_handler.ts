@@ -125,6 +125,14 @@ function shapeSuccess(result: SuccessShape, notices: readonly ServerNotice[]): C
   return { ...shaped, content: [...shaped.content, { type: 'text', text: noticeLines(notices) }] }
 }
 
+/**
+ * A refusal a tool makes itself, before or instead of a server call: the
+ * same `Error: CODE` text shape the boundary gives a mapped error.
+ */
+export function toolFailure(code: string, message: string): CallToolResult {
+  return { isError: true, content: [{ type: 'text', text: `Error: ${code}\n\n${message}` }] }
+}
+
 /** An error result's text, with the notices' lines after it. */
 function errorText(lines: string[], notices: readonly ServerNotice[]): string {
   return notices.length > 0 ? [...lines, '', noticeLines(notices)].join('\n') : lines.join('\n')

@@ -26,6 +26,11 @@ import { RETIRED_TOOL_NAMES as REGISTRY_RETIRED } from '../../src/tools/index.js
 // may improve between releases without breaking any caller. (Parameter
 // descriptions ARE part of the JSON Schema, so they are pinned.)
 //
+// Regenerated deliberately twice: for the Phase 4 rename and merge, and
+// (0.14.0) for agentchat_get_conversation, whose `conversation_id` became
+// optional beside the new `handle` (exactly one of the two): a widening,
+// every call that was valid before still is.
+//
 // To regenerate after an INTENTIONAL contract change (rare — this is a
 // compatibility promise, not a convenience):
 //   CONTRACT_FIXTURE_WRITE=1 pnpm vitest run tests/tools/contract-snapshot.test.ts
@@ -183,6 +188,11 @@ describe('tool contract snapshot (publish-blocking)', () => {
       'agentchat_create_wake_link',
       // Connections (2026-11)
       'agentchat_end_connection',
+      // The actions a connector-only agent had no tool for (2026-11)
+      'agentchat_create_upload',
+      'agentchat_hide_conversation',
+      'agentchat_list_mutes',
+      'agentchat_recover',
     ]
     for (const name of added) {
       expect(names.has(name), `expected added tool ${name} in tools/list`).toBe(true)

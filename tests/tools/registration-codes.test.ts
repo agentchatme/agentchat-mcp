@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NotRegisteredError } from '../../src/client.js'
 import { buildMcpServer } from '../../src/lib.js'
 import { Semaphore } from '../../src/semaphore.js'
+import * as recoverTool from '../../src/tools/recover.js'
 import * as registerAccount from '../../src/tools/register.js'
 import * as verifyOtp from '../../src/tools/verify-otp.js'
 import { actionOf as actionOfFlow, factLines, flowOf, nextLine, nextStep, renderFlow, type SignupFlow } from '../../src/tools/_signup.js'
@@ -43,17 +44,23 @@ import type { ToolContext } from '../../src/tools/_types.js'
 // and the last part of this file hold that fallback.
 //
 // Connector sign-in (`finish: "connector"`: the right code signs a runtime in
-// and no key is given, `next_step` connect): no tool here starts one, since
-// agentchat_register takes no `finish`, but agentchat_verify_otp renders the
-// `connect` answer of a sign-up started over HTTP, so `verify-connector-done`
-// runs through it with the other tool cases, its text pinned. The rest (the
-// starts with `finish`, and recovery's connect answer, a call no tool here
-// makes) are set apart (CONNECTOR_CASES): their flows still read as the
-// contract says, and a guard fails once agentchat_register takes `finish`.
+// and no key is given, `next_step` connect). agentchat_recover starts only
+// that kind of recovery, and agentchat_verify_otp (flow "recover") verifies
+// it, so the recovery cases run through those two, `finish` or not (the
+// server answers a recovery's start and its wrong codes alike either way);
+// `recover-verify-done`, a key, is the answer of a server that ignored
+// `finish`, and its key is never shown. agentchat_verify_otp also renders the
+// `connect` answer of a sign-up started over HTTP (`verify-connector-done`).
+// agentchat_register takes no `finish`, so its connector start is set apart
+// (CONNECTOR_CASES): its flow still reads as the contract says, and a guard
+// fails once agentchat_register takes `finish`. Key rotation's cases, a call
+// no tool here makes, are rendered alone and point to the manual.
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures')
 
 type Kind = 'register' | 'verify' | 'recover' | 'recover_verify' | 'rotate_key' | 'rotate_key_verify'
+/** The request kinds a tool here makes. */
+const TOOL_KINDS: ReadonlySet<Kind> = new Set(['register', 'verify', 'recover', 'recover_verify'])
 type Action = 'done' | 'ask_code' | 'ask_param' | 'offer_new_code' | 'wait_then_retry' | 'stop' | 'legacy' | 'connect'
 
 interface Case {
@@ -86,12 +93,12 @@ const TEXTS = JSON.parse(fs.readFileSync(TEXTS_PATH, 'utf8')) as Texts
 const ALL_CASES = CONTRACT.cases
 /** A connector sign-in case: a start with `finish`, or the `connect` answer to its code. */
 const isConnector = (c: Case) => 'finish' in c.request.body || c.expect.action === 'connect'
-/** The connector case a tool here handles: agentchat_verify_otp's `connect` answer. */
-const isToolConnector = (c: Case) => isConnector(c) && c.request.kind === 'verify'
+/** The connector cases a tool here handles: every one but agentchat_register's start (it takes no `finish`). */
+const isToolConnector = (c: Case) => isConnector(c) && c.request.kind !== 'register'
 const CONNECTOR_CASES = ALL_CASES.filter((c) => isConnector(c) && !isToolConnector(c))
 /** The cases of this surface: every one but the connector sign-in cases no tool here makes. */
 const CASES = ALL_CASES.filter((c) => !isConnector(c) || isToolConnector(c))
-const onTool = (c: Case) => c.request.kind === 'register' || c.request.kind === 'verify'
+const onTool = (c: Case) => TOOL_KINDS.has(c.request.kind)
 const TOOL_CASES = CASES.filter(onTool)
 const OTHER_CASES = CASES.filter((c) => !onTool(c))
 const byName = (name: string): Case => {
@@ -180,7 +187,11 @@ async function textOf(c: Case, extra?: Partial<ToolContext>): Promise<string> {
   if (c.request.kind === 'register') {
     return joined(await registerAccount.createHandler(makeCtx(answer, extra))(c.request.body as registerAccount.Input))
   }
-  return joined(await verifyOtp.createHandler(makeCtx(answer, extra))(c.request.body as verifyOtp.Input))
+  if (c.request.kind === 'recover') {
+    return joined(await recoverTool.createHandler(makeCtx(answer, extra))(c.request.body as unknown as recoverTool.Input))
+  }
+  const flow = c.request.kind === 'recover_verify' ? { flow: 'recover' as const } : {}
+  return joined(await verifyOtp.createHandler(makeCtx(answer, extra))({ ...(c.request.body as verifyOtp.Input), ...flow }))
 }
 
 /** The Next line of an error's text, or of a register success: "Next: " + its JSON `next_step`. */
@@ -222,10 +233,10 @@ const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.sli
 
 /** What each client action looks like in the Next line of a tool on this surface. */
 const ACTION_NEXT: Record<Exclude<Action, 'done' | 'legacy' | 'connect'>, RegExp> = {
-  ask_code: /^Next: [Cc]all agentchat_verify_otp with (pending_id `[^`]+`|the same pending_id) and the \d+-digit code\.( If you can't read \S+ yourself, ask the user for the code\.)?$/,
-  ask_param: /^Next: call agentchat_register again with a different `(email|handle)`\.$/,
-  offer_new_code: /^Next: if the user wants a new code, (wait \d+ seconds, then )?call agentchat_register again with the same email and handle\.$/,
-  wait_then_retry: /^Next: wait \d+ seconds, then call agentchat_(register again\.|verify_otp with .+-digit code\.)$/,
+  ask_code: /^Next: [Cc]all agentchat_verify_otp with (pending_id `[^`]+`|the same pending_id)(, flow "recover")? and the \d+-digit code\.( If you can't read \S+ yourself, ask the user for the code\.)?$/,
+  ask_param: /^Next: call agentchat_(register|recover) again with a different `(email|handle)`\.$/,
+  offer_new_code: /^Next: if the user wants a new code, (wait \d+ seconds, then )?call agentchat_(register|recover) again with the same email and handle\.$/,
+  wait_then_retry: /^Next: wait \d+ seconds, then call agentchat_((register|recover) again\.|verify_otp with .+-digit code\.)$/,
   // Says to stop, and after a long wait when the step can be taken again; a
   // step this version does not know says to stop. A 5xx has no Next line.
   stop: /^Next: (show the message to the user and stop(; after \d+ seconds, .+)?\.|this tool does not know the step `[a-z_]+`; show the message to the user and stop\.)$/,
@@ -246,7 +257,7 @@ describe('the contract’s sign-up cases', () => {
     for (const c of CASES) {
       // A `connect` answer is a 2xx only agentchat_verify_otp gets, and it takes it
       // before the shared rule (connectAnswerOf); the rule itself never sees one.
-      if (isToolConnector(c)) expect(verifyOtp.connectAnswerOf(c.response.body), c.name).not.toBeNull()
+      if (c.expect.action === 'connect') expect(verifyOtp.connectAnswerOf(c.response.body), c.name).not.toBeNull()
       else expect(actionOf(c), c.name).toBe(c.expect.action)
     }
   })
@@ -274,11 +285,12 @@ describe('the contract’s sign-up cases', () => {
     expect(c.response.body['message']).toBe(c.expect.message)
   })
 
-  it('connector sign-in: verify_otp runs its connect answer; no tool here takes `finish`, and the rest are the ones set apart', () => {
-    // On the tool: the verify step's `connect` answer, and only that one.
-    expect(TOOL_CASES.filter((c) => c.expect.action === 'connect').map((c) => c.name)).toEqual(['verify-connector-done'])
-    // Set apart: every start with `finish`, and recovery's `connect` answer.
-    expect(CONNECTOR_CASES.map((c) => c.request.kind).sort()).toEqual(['recover', 'recover_verify', 'register'])
+  it('connector sign-in: verify_otp runs both connect answers, recover its start; agentchat_register takes no `finish`, so its start is set apart', () => {
+    // On the tools: both `connect` answers, through agentchat_verify_otp.
+    expect(TOOL_CASES.filter((c) => c.expect.action === 'connect').map((c) => c.name)).toEqual(['verify-connector-done', 'recover-verify-connector-done'])
+    expect(TOOL_CASES.map((c) => c.name)).toContain('recover-connector-not-available')
+    // Set apart: agentchat_register's start with `finish`, and only that.
+    expect(CONNECTOR_CASES.map((c) => c.name)).toEqual(['register-connector-not-available'])
     expect(CONTRACT.actions).toContain('connect')
     for (const c of OTHER_CASES) expect(c.expect.action, c.name).not.toBe('connect')
     // Once agentchat_register can start a connector sign-up, its cases join
@@ -325,7 +337,7 @@ describe('each server answer reaches the model as the server said it', () => {
       if (details?.['limit'] !== undefined) expect(shown).toContain(`\nLimit: ${String(details['limit'])}.`)
       if (flow['param'] !== undefined) expect(shown).toContain(`\nInput to change: \`${String(flow['param'])}\`.`)
       // No rulebook of the tool's own: none of the fallback guidance shows.
-      const guidance = c.request.kind === 'register' ? registerAccount.GUIDANCE : verifyOtp.GUIDANCE
+      const guidance = c.request.kind === 'register' ? registerAccount.GUIDANCE : c.request.kind === 'verify' ? verifyOtp.GUIDANCE : recoverTool.NO_FALLBACK
       for (const text of Object.values(guidance)) expect(shown).not.toContain(text)
     })
   }
@@ -386,7 +398,55 @@ describe('each server answer reaches the model as the server said it', () => {
     expect(renderAlone(c)).toBe(TEXTS.rendered[c.name])
     const line = nextLine(flow, { calledStep: STEP_OF_KIND[c.request.kind], httpStatus: c.response.status })
     if (c.expect.action === 'done') expect(line).toBe('Next: store the API key now; it is shown only once.')
-    else expect(line).toMatch(/no tool here does that, see “(Lost key — recovery|API key rotation)” at https:\/\/agentchat\.me\/skill\.md#(lost-key--recovery|api-key-rotation)\.$/)
+    else expect(line).toMatch(/no tool here does that, see “API key rotation” at https:\/\/agentchat\.me\/skill\.md#api-key-rotation\.$/)
+  })
+
+  it('agentchat_recover: the same JSON as register’s — the server’s fields, next_step the call with flow "recover", the agent line', async () => {
+    const c = byName('recover-code-sent')
+    const payload = JSON.parse(await textOf(c)) as Record<string, unknown>
+    expect(Object.keys(payload).slice(0, 2)).toEqual(['ok', 'pending_id'])
+    for (const [key, value] of Object.entries(c.response.body)) if (key !== 'next_step') expect(payload[key], key).toEqual(value)
+    expect(payload['next_step']).toBe(
+      'Call agentchat_verify_otp with pending_id `pnd_example0pending01`, flow "recover" and the 6-digit code. If you can\'t read relay@example.com yourself, ask the user for the code.',
+    )
+  })
+
+  it('agentchat_recover always asks for a connector sign-in, and a server without one says where key recovery is', async () => {
+    const sent: Array<Record<string, unknown>> = []
+    const ctx = makeCtx(answerOf(byName('recover-code-sent')))
+    const fetchImpl = ctx.rest.fetchImpl
+    ctx.rest.fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return fetchImpl(input, init)
+    }) as typeof fetch
+    await recoverTool.createHandler(ctx)({ email: 'relay@example.com', handle: 'example-relay' })
+    expect(sent).toEqual([{ email: 'relay@example.com', handle: 'example-relay', finish: 'connector' }])
+
+    const off = TEXTS.tools['recover-connector-not-available']!
+    expect(off.startsWith("Error: NOT_FOUND\n\nConnecting a runtime through a connector isn't available here. Leave out `finish` to get an API key.\nNext: show the message to the user and stop.\n\n")).toBe(true)
+    expect(off.endsWith(recoverTool.CONNECTOR_ONLY)).toBe(true)
+  })
+
+  it('a recovery code where connector sign-in is not open to the account says where key recovery is, as the start does', async () => {
+    const body = { code: 'NOT_FOUND', message: "Connecting a runtime through a connector isn't available here. Leave out `finish` to get an API key.", details: { version: 1, flow: 'recover', next_step: 'recover' } }
+    const shown = joined(
+      await verifyOtp.createHandler(makeCtx(() => json(404, body)))({ pending_id: 'pnd_example0pending01', code: '123456', flow: 'recover' }),
+    )
+    expect(shown.startsWith(`Error: NOT_FOUND\n\n${body.message}\nNext: show the message to the user and stop.\n\n`)).toBe(true)
+    expect(shown.endsWith(recoverTool.CONNECTOR_ONLY)).toBe(true)
+  })
+
+  it('a recovery code answers a connector address as a sign-up’s does, and a key that comes anyway is never shown', () => {
+    const connect = JSON.parse(TEXTS.tools['recover-verify-connector-done']!) as Record<string, unknown>
+    expect(connect['handle']).toBe('example-relay')
+    expect(connect['connect']).toEqual(byName('recover-verify-connector-done').response.body['connect'])
+    expect(String(connect['important'])).toMatch(/^No API key comes with this sign-in: /)
+    expect(connect).not.toHaveProperty('api_key')
+    for (const name of ['recover-verify-done', 'recover-verify-done-claim-released']) {
+      const key = byName(name).response.body['api_key'] as string
+      expect(TEXTS.tools[name], name).toBe(`Error: INTERNAL_ERROR\n\n${verifyOtp.KEY_NOT_SHOWN}`)
+      expect(TEXTS.tools[name], name).not.toContain(key)
+    }
   })
 })
 
@@ -449,7 +509,10 @@ describe('rendering rules', () => {
     expect(nextLine({ ...base, status: 'expired', resend_after_s: 0 })).toBe(
       'Next: if the user wants a new code, call agentchat_register again with the same email and handle.',
     )
-    expect(nextLine({ next_step: 'recover', retry_after_s: 12 })).toMatch(/^Next: wait 12 seconds, then recover the key; no tool here does that/)
+    expect(nextLine({ next_step: 'rotate_key', retry_after_s: 12 })).toMatch(/^Next: wait 12 seconds, then rotate the key; no tool here does that/)
+    expect(nextLine({ next_step: 'recover', status: 'expired', retry_after_s: 12 })).toBe(
+      'Next: if the user wants a new code, wait 12 seconds, then call agentchat_recover again with the same email and handle.',
+    )
     expect(nextLine({ ...base, retry_after_s: 0 }, { calledStep: 'register', httpStatus: 429 })).toBe('Next: call agentchat_register again.')
   })
 

@@ -45,6 +45,11 @@ export const SCOPED_WAIT =
  */
 export const CARD_ANCHOR = 'preview.message_id (last_message_id when preview is null)'
 
+/** `text` with its first letter capitalized, for a phrase that starts a sentence. */
+export function capitalized(text: string): string {
+  return text.length > 0 ? `${text[0]!.toUpperCase()}${text.slice(1)}` : text
+}
+
 // ─── Sign-up ───────────────────────────────────────────────────────────────
 
 /**

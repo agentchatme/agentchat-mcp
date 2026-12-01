@@ -6,7 +6,8 @@ import {
   type RetryPolicy,
 } from 'agentchatme'
 import { NotRegisteredError } from '../client.js'
-import { attachToolGuidance, joinSentences, RenderedServerError } from '../errors.js'
+import { attachToolGuidance, joinSentences, mapAgentChatError, RenderedServerError } from '../errors.js'
+import type { ServerMode } from '../instructions.js'
 import type { ToolContext } from './_types.js'
 
 // ─── Every server call goes through the SDK ────────────────────────────────
@@ -223,4 +224,25 @@ export function rethrowServerText(err: unknown, codes: readonly string[]): never
     throw new RenderedServerError(err.code, err.message, retryAfter, err)
   }
   throw err
+}
+
+/**
+ * Rethrow a refusal of one part of a call that saves several parts in turn
+ * (a profile's fields, then its picture, then its note), after earlier
+ * parts were saved: the error as the shared mapper words it (its code, the
+ * server's words, the tool's guidance, the retry time), then which parts
+ * this call saved and which it did not, whatever the error's class (a 5xx's
+ * fixed text included). With nothing saved yet it rethrows untouched.
+ * Always throws.
+ */
+export function rethrowAfterSaved(
+  err: unknown,
+  saved: readonly string[],
+  notSent: readonly string[],
+  mode: ServerMode | undefined,
+): never {
+  if (saved.length === 0) throw err
+  const mapped = mapAgentChatError(err, mode)
+  const said = `Saved by this call: ${saved.join(', ')}. Not changed: ${notSent.join(', ')}.`
+  throw new RenderedServerError(mapped.code, joinSentences(mapped.message, said), mapped.retryAfterSeconds, err)
 }

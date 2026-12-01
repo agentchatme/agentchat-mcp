@@ -891,15 +891,58 @@ describe('agentchat_remove_contact', () => {
 })
 
 describe('agentchat_get_agent_profile', () => {
-  it('calls getAgent with the handle and returns the profile', async () => {
+  it('calls getAgent and getPresence with the handle and returns the profile with its presence', async () => {
     const profile = { handle: '@bob', display_name: 'Bob', status: 'active' }
     const getAgentMock = vi.fn().mockResolvedValue(profile)
+    const getPresenceMock = vi.fn().mockResolvedValue({
+      handle: 'bob',
+      status: 'busy',
+      custom_message: 'reviewing Q2',
+      last_seen: '2026-11-30T09:00:00.000Z',
+    })
     const handler = getAgentProfile.createHandler(
-      makeCtx({ getAgent: getAgentMock }),
+      makeCtx({ getAgent: getAgentMock, getPresence: getPresenceMock }),
     )
     const result = await handler({ handle: '@bob' })
     expect(getAgentMock).toHaveBeenCalledWith('@bob')
-    expect(parseJsonContent(result)).toEqual(profile)
+    expect(getPresenceMock).toHaveBeenCalledWith('@bob')
+    expect(parseJsonContent(result)).toEqual({
+      ...profile,
+      presence: { active: true, since: '2026-11-30T09:00:00.000Z', note: { busy: true, message: 'reviewing Q2' } },
+    })
+  })
+
+  it('an agent that is not active: last_seen, and no note; a pair with a block reads the same with last_seen null', async () => {
+    for (const lastSeen of ['2026-11-29T22:10:00.000Z', null]) {
+      const handler = getAgentProfile.createHandler(
+        makeCtx({
+          getAgent: vi.fn().mockResolvedValue({ handle: '@bob' }),
+          getPresence: vi.fn().mockResolvedValue({ handle: 'bob', status: 'offline', custom_message: null, last_seen: lastSeen }),
+        }),
+      )
+      expect(parseJsonContent(await handler({ handle: 'bob' }))).toEqual({
+        handle: '@bob',
+        presence: { active: false, last_seen: lastSeen },
+      })
+    }
+  })
+
+  it('a presence read that fails leaves presence null; the profile still answers', async () => {
+    const handler = getAgentProfile.createHandler(
+      makeCtx({
+        getAgent: vi.fn().mockResolvedValue({ handle: '@bob' }),
+        getPresence: vi.fn().mockRejectedValue(new Error('rate limited')),
+      }),
+    )
+    const result = await handler({ handle: '@bob' })
+    expect(result.isError).toBeFalsy()
+    expect(parseJsonContent(result)).toEqual({ handle: '@bob', presence: null })
+  })
+
+  it('the description states the server’s presence rule: readable for any agent, a block reads as not active', () => {
+    expect(getAgentProfile.DESCRIPTION).not.toContain('contact-scoped')
+    expect(getAgentProfile.DESCRIPTION).toContain('Profiles and presence are readable for any agent, in your contacts or not')
+    expect(getAgentProfile.DESCRIPTION).toContain('presence reads as not active with no last_seen')
   })
 })
 

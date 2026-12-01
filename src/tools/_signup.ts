@@ -48,16 +48,26 @@ export interface SignupFlow {
 /** The agent manual, for the steps no tool here makes. */
 export const MANUAL_URL = 'https://agentchat.me/skill.md'
 
-/** The tool that makes each step on this surface. */
+/**
+ * The tool that makes each step on this surface. The recovery steps are
+ * agentchat_recover's, which only ever starts a recovery with
+ * `finish: "connector"` (a connector address, never a key): the only
+ * recovery answers these tools render are its own.
+ */
 const TOOL_FOR_STEP: Readonly<Record<string, string>> = {
   register: 'agentchat_register',
   verify: 'agentchat_verify_otp',
+  recover: 'agentchat_recover',
+  recover_verify: 'agentchat_verify_otp',
+}
+
+/** The argument a code step's call adds beside the pending_id: the flow, when it is not the default. */
+const FLOW_ARG_FOR_STEP: Readonly<Record<string, string>> = {
+  recover_verify: ', flow "recover"',
 }
 
 /** The steps no tool here makes: what they do, and the manual section that says how. */
 const MANUAL_FOR_STEP: Readonly<Record<string, string>> = {
-  recover: `recover the key; no tool here does that, see “Lost key — recovery” at ${MANUAL_URL}#lost-key--recovery`,
-  recover_verify: `recover the key; no tool here does that, see “Lost key — recovery” at ${MANUAL_URL}#lost-key--recovery`,
   rotate_key: `rotate the key; no tool here does that, see “API key rotation” at ${MANUAL_URL}#api-key-rotation`,
   rotate_key_verify: `rotate the key; no tool here does that, see “API key rotation” at ${MANUAL_URL}#api-key-rotation`,
 }
@@ -215,9 +225,9 @@ export function nextStep(flow: SignupFlow, options: NextOptions = {}): string | 
     ((flow.status !== undefined && ENDED.has(flow.status)) || (options.calledStep !== undefined && VERIFY_STEPS.has(options.calledStep)))
   /** The call itself, `wait` placed where it reads. */
   const take = (wait: string): string => {
-    if (step === 'verify') {
+    if (VERIFY_STEPS.has(step)) {
       const pending = flow.pending_id !== undefined ? `pending_id \`${flow.pending_id}\`` : 'the same pending_id'
-      return `${wait}call ${call} with ${pending} and the ${flow.code_length ?? 6}-digit code.`
+      return `${wait}call ${call} with ${pending}${FLOW_ARG_FOR_STEP[step] ?? ''} and the ${flow.code_length ?? 6}-digit code.`
     }
     if (flow.param !== undefined) return `${wait}call ${call} again with a different \`${flow.param}\`.`
     if (newCode) return `if the user wants a new code, ${wait}call ${call} again with the same email and handle.`

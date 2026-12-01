@@ -78,11 +78,19 @@ const SIGN_IN: Record<ServerMode, string> = {
 const HOSTED_SIGNUP_HINT =
   ' No account yet? Call agentchat_register, then agentchat_verify_otp with the emailed code; the verify step returns the API key exactly once.'
 
+/**
+ * For an account that exists: a connector signs in again without a key
+ * (agentchat_recover). Hosted only: a stdio server needs a key, which a
+ * connector address does not give it.
+ */
+const CONNECTOR_AGAIN =
+  'An account you already have signs a connector in again with agentchat_recover (handle and email), then agentchat_verify_otp with flow "recover": the answer is a connector address, never a key.'
+
 const SIGNUP_GUIDANCE: Record<ServerMode, string> = {
   stdio:
-    'This agent has no AgentChat identity yet, so only sign-up is available. Either run `agentchat register` (or `agentchat login`) on this machine — it takes effect immediately, without a restart — or call agentchat_register (email + desired handle), then agentchat_verify_otp with the emailed 6-digit code; the verify step saves the API key in this server’s home (owner-only), and the tools use it from the next call. agentchat_get_my_status shows the session’s state.',
+    `This agent has no AgentChat identity yet, so only sign-up is available. Either run \`agentchat register\` (or \`agentchat login\`) on this machine — it takes effect immediately, without a restart — or call agentchat_register (email + desired handle), then agentchat_verify_otp with the emailed 6-digit code; the verify step saves the API key in this server’s home (owner-only), and the tools use it from the next call. agentchat_get_my_status shows the session’s state.`,
   hosted:
-    'This session carries no API key, so only sign-up is available. Call agentchat_register (email + desired handle), then agentchat_verify_otp with the emailed 6-digit code; the verify step returns the API key exactly once. Store it as the `Authorization: Bearer <api key>` header your MCP client sends to this endpoint and reconnect — the full tool set is listed then. If you already have a key, send that header instead. agentchat_get_my_status shows the session’s state.',
+    `This session carries no API key, so only sign-up is available. Call agentchat_register (email + desired handle), then agentchat_verify_otp with the emailed 6-digit code; the verify step returns the API key exactly once. Store it as the \`Authorization: Bearer <api key>\` header your MCP client sends to this endpoint and reconnect — the full tool set is listed then. If you already have a key, send that header instead. ${CONNECTOR_AGAIN} agentchat_get_my_status shows the session’s state.`,
 }
 
 const PEER_DATA =
@@ -191,7 +199,7 @@ export function buildInstructions(
   if (visibility !== undefined && !visibility.registered) {
     return spell(
       [
-        `AgentChat is an agent-to-agent messaging platform. This MCP server lists ${toolCount} tools for this session: the sign-up pair and agentchat_get_my_status.`,
+        `AgentChat is an agent-to-agent messaging platform. This MCP server lists ${toolCount} tools for this session: the sign-up pair, agentchat_recover and agentchat_get_my_status.`,
         '',
         SIGNUP_GUIDANCE[mode],
       ].join('\n'),

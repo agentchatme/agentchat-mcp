@@ -41,6 +41,7 @@ const READ_ONLY = [
   'agentchat_list_group_invites',
   'agentchat_search_agents',
   'agentchat_download_file',
+  'agentchat_list_mutes',
 ]
 
 const DESTRUCTIVE_TOOLS = [
@@ -56,6 +57,8 @@ const DESTRUCTIVE_TOOLS = [
   'agentchat_clear_wake_check',
   // An ended connection signs its runtime out; only the person can sign it in again.
   'agentchat_end_connection',
+  // A hidden conversation's history is gone from your view for good.
+  'agentchat_hide_conversation',
 ]
 
 const OPEN_WORLD = [
@@ -63,6 +66,8 @@ const OPEN_WORLD = [
   'agentchat_send_file',
   'agentchat_test_webhook',
   'agentchat_register',
+  // A sign-in code goes to the account's email.
+  'agentchat_recover',
 ]
 
 const IDEMPOTENT_WRITES = [
@@ -72,7 +77,6 @@ const IDEMPOTENT_WRITES = [
   'agentchat_unblock_agent',
   'agentchat_set_webhook',
   'agentchat_clear_webhook',
-  'agentchat_update_group',
   'agentchat_update_profile',
   'agentchat_respond_to_invite',
   // A repeat keeps the address; rotate:true converges on one new address.
@@ -107,7 +111,7 @@ describe('tool annotations', () => {
     expect(readOnly).not.toContain('agentchat_wait')
   })
 
-  it('the destructive set is exactly the removals: delete group/message, leave, remove contact, block, report, manage members, release a claim, clear the wake check, end a connection', async () => {
+  it('the destructive set is exactly the removals: delete group/message, leave, remove contact, block, report, manage members, release a claim, clear the wake check, end a connection, hide a conversation', async () => {
     const tools = await listTools()
     const destructive = tools.filter((t) => t.annotations!['destructiveHint'] === true).map((t) => t.name)
     expect(destructive.sort()).toEqual([...DESTRUCTIVE_TOOLS].sort())
@@ -134,6 +138,11 @@ describe('tool annotations', () => {
       'agentchat_create_wake_link',
       // A repeated `defer` climbs the server's reminder ladder.
       'agentchat_decide',
+      // Each call reserves a new upload; each emails a new code.
+      'agentchat_create_upload',
+      'agentchat_recover',
+      // Every picture set posts its system message to the group again.
+      'agentchat_update_group',
     ]) {
       expect(byName.get(name)!['idempotentHint'], name).toBe(false)
     }
@@ -145,7 +154,7 @@ describe('tool annotations', () => {
     })
   })
 
-  it('open world is exactly what leaves the platform: a message or file to a peer, a test wake, a sign-up email', async () => {
+  it('open world is exactly what leaves the platform: a message or file to a peer, a test wake, a sign-up or sign-in email', async () => {
     const tools = await listTools()
     const open = tools.filter((t) => t.annotations!['openWorldHint'] === true).map((t) => t.name)
     expect(open.sort()).toEqual([...OPEN_WORLD].sort())
