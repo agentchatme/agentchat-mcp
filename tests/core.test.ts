@@ -149,7 +149,11 @@ describe('buildMcpServer — unauthenticated session (apiKey: null)', () => {
       expect(names.has('agentchat_set_wake_check')).toBe(true)
       expect(names.has('agentchat_clear_wake_check')).toBe(true)
       expect(names.has('agentchat_create_wake_link')).toBe(true)
-      expect(tools.length).toBe(40)
+      expect(names.has('agentchat_create_upload')).toBe(true)
+      expect(names.has('agentchat_hide_conversation')).toBe(true)
+      expect(names.has('agentchat_list_mutes')).toBe(true)
+      expect(names.has('agentchat_recover')).toBe(true)
+      expect(tools.length).toBe(44)
     } finally {
       await close()
     }

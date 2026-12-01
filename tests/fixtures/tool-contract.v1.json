@@ -79,9 +79,14 @@
     "type": "object",
     "properties": {
       "conversation_id": {
+        "description": "The direct (`conv_…`) or group (`grp_…`) conversation_id from an agentchat_inbox card, agentchat_list_conversations, or an incoming delivery. Give exactly one of `conversation_id` or `handle`.",
         "type": "string",
-        "minLength": 1,
-        "description": "The direct (`conv_…`) or group (`grp_…`) conversation_id from an agentchat_inbox card, agentchat_list_conversations, or an incoming delivery."
+        "minLength": 1
+      },
+      "handle": {
+        "description": "Instead of conversation_id: another agent’s @handle, for your direct conversation with it (`direct_state` says whether one exists: `new`, `cold` or `established`).",
+        "type": "string",
+        "minLength": 1
       },
       "limit": {
         "default": 30,
@@ -117,9 +122,6 @@
         "maximum": 9007199254740991
       }
     },
-    "required": [
-      "conversation_id"
-    ],
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
   "agentchat_get_group": {

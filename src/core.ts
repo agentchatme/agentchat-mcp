@@ -109,9 +109,10 @@ export interface BuildMcpServerOptions {
   /**
    * Which tools this session is shown. Absent = the full surface (the
    * historical behavior, which the stdio binary and older embedders keep).
-   * `{ registered: false }` lists only agentchat_register,
-   * agentchat_verify_otp and agentchat_get_my_status; `{ registered: true }`
-   * drops the sign-up pair and lists the wake-destination tools (the wake
+   * `{ registered: false }` lists only the sign-up tools
+   * (agentchat_register, agentchat_verify_otp, agentchat_recover) and
+   * agentchat_get_my_status; `{ registered: true }` drops the sign-up tools
+   * and lists the wake-destination tools (the wake
    * webhook's, the wake check's and the wake link) only when `webhookTools`
    * is true. The server instructions follow the same choice.
    */

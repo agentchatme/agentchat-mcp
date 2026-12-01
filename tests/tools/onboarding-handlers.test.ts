@@ -481,7 +481,7 @@ describe('agentchat_verify_otp: the connect answer of a connector sign-up', () =
   it('the texts this tool adds for it are statements of fact', () => {
     const paragraph = verifyOtp.DESCRIPTION.split('\n').find((line) => line.includes('finish "connector"'))
     expect(paragraph).toBe(
-      'A sign-up started with finish "connector" (over HTTP; agentchat_register starts none) gives no key: its answer carries the server’s message and connect, whose mcp_url is the address of a connector for the account. That address signs in once, until connect.expires_at, and works only exactly as given.',
+      'A sign-up started with finish "connector" (over HTTP; agentchat_register starts none), and every agentchat_recover code (flow "recover"), gives no key: the answer carries the server’s message and connect, whose mcp_url is the address of a connector for the account. That address signs in once, until connect.expires_at, and works only exactly as given.',
     )
     // An earlier verify without a key is a lost key only when it carried no connect either.
     expect(verifyOtp.DESCRIPTION).toContain(
@@ -493,6 +493,8 @@ describe('agentchat_verify_otp: the connect answer of a connector sign-up', () =
       'connectFacts without': verifyOtp.connectFacts(undefined),
       'connectMalformed mcp_url': verifyOtp.connectMalformed('connect.mcp_url'),
       'connectMalformed handle': verifyOtp.connectMalformed('agent.handle'),
+      'connectFacts, a recovery': verifyOtp.connectFacts('2026-11-17T10:04:00.000Z', 'recover'),
+      'connectMalformed, a recovery': verifyOtp.connectMalformed('connect.mcp_url', 'recover'),
     }
     for (const [name, text] of Object.entries(texts)) {
       expect(text.match(IMPERATIVE)?.[0] ?? null, name).toBeNull()

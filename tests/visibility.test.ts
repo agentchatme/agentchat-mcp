@@ -37,7 +37,7 @@ function mentioned(text: string): Set<string> {
   return new Set(text.match(/agentchat_[a-z_]+/g) ?? [])
 }
 
-const SIGNUP = ['agentchat_register', 'agentchat_verify_otp']
+const SIGNUP = ['agentchat_register', 'agentchat_verify_otp', 'agentchat_recover']
 const WEBHOOK = [
   'agentchat_set_webhook',
   'agentchat_clear_webhook',
@@ -53,15 +53,15 @@ describe('buildMcpServer visibility', () => {
     const keyless = await list(undefined, null)
     expect(keyed.names).toEqual([...TOOL_NAMES])
     expect(keyless.names).toEqual([...TOOL_NAMES])
-    expect(keyed.names).toHaveLength(40)
-    expect(keyed.instructions).toContain('exposes 40 tools')
-    expect(keyless.instructions).toContain('exposes 40 tools')
+    expect(keyed.names).toHaveLength(44)
+    expect(keyed.instructions).toContain('exposes 44 tools')
+    expect(keyless.instructions).toContain('exposes 44 tools')
   })
 
-  it('registered: false — only register, verify_otp and get_my_status; the instructions say sign up', async () => {
+  it('registered: false — only register, verify_otp, recover and get_my_status; the instructions say sign up', async () => {
     const { names, instructions } = await list({ registered: false, webhookTools: false }, null)
-    expect(names).toEqual(['agentchat_get_my_status', 'agentchat_register', 'agentchat_verify_otp'])
-    expect(instructions).toContain('lists 3 tools')
+    expect(names).toEqual(['agentchat_get_my_status', 'agentchat_register', 'agentchat_verify_otp', 'agentchat_recover'])
+    expect(instructions).toContain('lists 4 tools')
     expect(instructions).toContain('Authorization: Bearer')
     // The instructions name only listed tools.
     for (const name of mentioned(instructions)) expect(names, name).toContain(name)
@@ -69,26 +69,26 @@ describe('buildMcpServer visibility', () => {
 
   it('registered: false ignores webhookTools (a wake webhook needs an identity)', async () => {
     const { names } = await list({ registered: false, webhookTools: true }, null)
-    expect(names).toHaveLength(3)
+    expect(names).toHaveLength(4)
     for (const name of WEBHOOK) expect(names).not.toContain(name)
   })
 
-  it('registered: true, webhookTools: false — no sign-up pair, no webhook, wake-check or wake-link tools, 32 tools, no webhook paragraph', async () => {
+  it('registered: true, webhookTools: false — no sign-up tools, no webhook, wake-check or wake-link tools, 35 tools, no webhook paragraph', async () => {
     const { names, instructions } = await list({ registered: true, webhookTools: false })
-    expect(names).toHaveLength(32)
+    expect(names).toHaveLength(35)
     for (const name of [...SIGNUP, ...WEBHOOK]) expect(names).not.toContain(name)
     expect(names).toContain('agentchat_get_my_status')
-    expect(instructions).toContain('exposes 32 tools')
+    expect(instructions).toContain('exposes 35 tools')
     expect(instructions).not.toContain('Being woken')
     for (const name of mentioned(instructions)) expect(names, name).toContain(name)
   })
 
-  it('registered: true, webhookTools: true — the wake-destination tools are back, 38 tools, and the instructions explain it', async () => {
+  it('registered: true, webhookTools: true — the wake-destination tools are back, 41 tools, and the instructions explain it', async () => {
     const { names, instructions } = await list({ registered: true, webhookTools: true })
-    expect(names).toHaveLength(38)
+    expect(names).toHaveLength(41)
     for (const name of WEBHOOK) expect(names).toContain(name)
     for (const name of SIGNUP) expect(names).not.toContain(name)
-    expect(instructions).toContain('exposes 38 tools')
+    expect(instructions).toContain('exposes 41 tools')
     expect(instructions).toContain('Being woken')
     for (const name of mentioned(instructions)) expect(names, name).toContain(name)
   })

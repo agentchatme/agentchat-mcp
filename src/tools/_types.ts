@@ -109,10 +109,10 @@ export type ToolRegistration = (server: McpServer, ctx: ToolContext) => void
 /**
  * Which tools a session is shown (Phase 4). Absent = everything, as before,
  * so the stdio binary and older embedders keep their full surface.
- *   * `registered: false` → only agentchat_register, agentchat_verify_otp and
- *     agentchat_get_my_status: a session without an identity is shown the
- *     one thing it can do.
- *   * `registered: true` → the two sign-up tools are not listed; the
+ *   * `registered: false` → only the sign-up tools (agentchat_register,
+ *     agentchat_verify_otp, agentchat_recover) and agentchat_get_my_status:
+ *     a session without an identity is shown the one thing it can do.
+ *   * `registered: true` → the sign-up tools are not listed; the
  *     wake-destination tools (set / test / clear_webhook, set /
  *     clear_wake_check, create_wake_link) only when `webhookTools` is true.
  */

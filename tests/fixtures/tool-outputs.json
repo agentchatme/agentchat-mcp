@@ -4374,7 +4374,7 @@
       "content": [
         {
           "type": "text",
-          "text": "Error: INTERNAL_ERROR\n\nThe server reported success with next_step connect (the answer of a connector sign-up, which gives no API key) but returned no connect.mcp_url, the connector address: the answer is malformed. The account exists (verifying again answers EXPIRED: the registration is used up), so registering this handle again answers HANDLE_TAKEN. A recovery started with finish \"connector\" answers a new connector address for the same account; no tool here starts one. Over HTTP: POST /v1/agents/recover {\"email\",\"handle\",\"finish\":\"connector\"}, then POST /v1/agents/recover/verify {\"pending_id\",\"code\"}, on https://api.agentchat.me (or AGENTCHAT_API_BASE when set). This is a fault on the server’s side, and support@agentchat.me is where it is reported."
+          "text": "Error: INTERNAL_ERROR\n\nThe server reported success with next_step connect (the answer of a connector sign-up, which gives no API key) but returned no connect.mcp_url, the connector address: the answer is malformed. The account exists (verifying again answers EXPIRED: the registration is used up), so registering this handle again answers HANDLE_TAKEN. agentchat_recover with the handle and email answers a new connector address for the same account. This is a fault on the server’s side, and support@agentchat.me is where it is reported."
         }
       ]
     }

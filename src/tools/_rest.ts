@@ -6,7 +6,7 @@ import {
   type RetryPolicy,
 } from 'agentchatme'
 import { NotRegisteredError } from '../client.js'
-import { attachToolGuidance, joinSentences, RenderedServerError } from '../errors.js'
+import { attachToolGuidance, joinSentences, RenderedServerError, toolGuidanceOf } from '../errors.js'
 import type { ToolContext } from './_types.js'
 
 // ─── Every server call goes through the SDK ────────────────────────────────
@@ -221,6 +221,23 @@ export function rethrowServerText(err: unknown, codes: readonly string[]): never
     const retryMs = err instanceof RateLimitedError ? err.retryAfterMs : null
     const retryAfter = retryMs !== null ? Math.ceil(retryMs / 1000) : (err.retryAfterS ?? undefined)
     throw new RenderedServerError(err.code, err.message, retryAfter, err)
+  }
+  throw err
+}
+
+/**
+ * Rethrow a server refusal of one part of a call that saves several parts
+ * in turn (a profile's fields, then its picture, then its note), after
+ * earlier parts were saved: the error keeps its code and the server's words,
+ * and says which parts this call saved and which it did not. With nothing
+ * saved yet it rethrows untouched. Always throws.
+ */
+export function rethrowAfterSaved(err: unknown, saved: readonly string[], notSent: readonly string[]): never {
+  if (saved.length > 0 && err instanceof AgentChatError) {
+    const said = `Saved by this call: ${saved.join(', ')}. Not changed: ${notSent.join(', ')}.`
+    const prior = toolGuidanceOf(err)
+    attachToolGuidance(err, joinSentences(prior ?? '', said), prior === undefined ? { wireMessage: err.message } : {})
+    err.message = joinSentences(err.message, said)
   }
   throw err
 }

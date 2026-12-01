@@ -272,7 +272,7 @@ function failure(code: string, message: string): CallToolResult {
 }
 
 /** The server's Location as an absolute http(s) URL, or null when it is none. */
-function usableLocation(location: string, apiBase: string): string | null {
+export function usableLocation(location: string, apiBase: string): string | null {
   try {
     const url = new URL(location, apiBase)
     return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null

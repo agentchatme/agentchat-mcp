@@ -280,8 +280,8 @@ describe('agentchat_send_file: the bytes source', () => {
     ] as Record<string, Record<string, unknown>>)['bytes']!
     expect(hostedBytes['maxLength']).toBe(sendFile.maxBase64CharsFor('hosted'))
     expect(String(hostedBytes['description'])).toContain('180 KiB')
-    expect(String(hostedBytes['description'])).toContain('stdio binary’s path form')
-    expect(sendFile.DESCRIPTION).toContain('stdio binary’s path form')
+    expect(String(hostedBytes['description'])).toContain('a larger file goes through attachment_id')
+    expect(sendFile.DESCRIPTION).toContain('attachment_id (with filename): an upload made with agentchat_create_upload')
 
     // A direct handler call in hosted mode is clamped too, with the reason.
     const { impl, calls } = happyNetwork()
@@ -292,7 +292,7 @@ describe('agentchat_send_file: the bytes source', () => {
     })
     expect(result.isError).toBe(true)
     expect(firstText(result)).toContain('Error: FILE_TOO_LARGE')
-    expect(firstText(result)).toContain('stdio binary’s path form')
+    expect(firstText(result)).toContain(sendFile.LARGER_FILE)
     expect(calls).toHaveLength(0)
   })
 
@@ -359,5 +359,127 @@ describe('agentchat_send_file: failure paths', () => {
     expect(result.isError).toBe(true)
     expect(firstText(result)).toContain('NOT_REGISTERED')
     expect(calls).toHaveLength(0)
+  })
+})
+
+describe('agentchat_send_file: an upload made with agentchat_create_upload (attachment_id)', () => {
+  const SIGNED = 'https://store.test/download/att_up?token=t'
+
+  /** The upload check (GET /v1/attachments → 302 → the store's first byte), then the send. */
+  function uploadNetwork(store: () => Response, location = SIGNED) {
+    return fetchStub((call: FetchCall) => {
+      if (pathOf(call) === '/v1/attachments/att_up') return new Response(null, { status: 302, headers: { location } })
+      if (call.url.startsWith('https://store.test/download/')) return store()
+      if (pathOf(call) === '/v1/messages') {
+        return json(201, {
+          id: 'msg_u1',
+          conversation_id: 'conv_1',
+          sender: 'me',
+          client_msg_id: 'c1',
+          seq: 9,
+          type: 'file',
+          content: { attachment_id: 'att_up' },
+          metadata: {},
+          status: 'stored',
+          created_at: '2026-11-30T10:00:00.000Z',
+          delivered_at: null,
+          read_at: null,
+        })
+      }
+      return json(404, { code: 'NOT_FOUND', message: `unexpected ${call.method} ${call.url}` })
+    })
+  }
+
+  const inStore = (size: number) => () =>
+    new Response('x', { status: 206, headers: { 'content-range': `bytes 0-0/${size}`, 'content-type': 'application/pdf' } })
+
+  it('takes attachment_id as the third source; it needs filename, and never with path or bytes', () => {
+    const ok = (v: Record<string, unknown>) => sendFile.INPUT_SCHEMA.safeParse({ to: '@bob', ...v }).success
+    expect(ok({ attachment_id: 'att_up', filename: 'q2.pdf' })).toBe(true)
+    expect(ok({ attachment_id: 'att_up' })).toBe(false)
+    expect(ok({ attachment_id: 'att_up', bytes: 'aGk=', filename: 'q2.pdf' })).toBe(false)
+    expect(ok({ attachment_id: 'att_up', path: 'a.txt', filename: 'q2.pdf' })).toBe(false)
+    expect(sendFile.inputSchemaFor('hosted').safeParse({ to: '@bob', attachment_id: 'att_up', filename: 'q2.pdf' }).success).toBe(true)
+  })
+
+  it('checks the store holds the bytes, then sends: the size the store states, no sha256, the key never sent to the store', async () => {
+    const { impl, calls } = uploadNetwork(inStore(184273))
+    const result = await sendFile.createHandler(makeRealCtx(impl, { mode: 'hosted' }))({
+      to: '@bob',
+      attachment_id: 'att_up',
+      filename: 'q2.pdf',
+      caption: 'Q2',
+    })
+    expect(result.isError).toBeFalsy()
+    expect(calls.map((c) => [c.method, c.url.startsWith('https://store.test/') ? 'store' : pathOf(c)])).toEqual([
+      ['GET', '/v1/attachments/att_up'],
+      ['GET', 'store'],
+      ['POST', '/v1/messages'],
+    ])
+    expect(calls[1]!.headers.get('range')).toBe('bytes=0-0')
+    expect(calls[1]!.headers.get('authorization')).toBeNull()
+    expect(calls[2]!.body).toMatchObject({
+      to: '@bob',
+      type: 'file',
+      content: { attachment_id: 'att_up', text: 'Q2' },
+      metadata: { file: { filename: 'q2.pdf', content_type: 'application/pdf', size: 184273 } },
+    })
+    expect((calls[2]!.body as { metadata: { file: Record<string, unknown> } }).metadata.file).not.toHaveProperty('sha256')
+    expect(payloadOf(result)).toEqual({
+      ok: true,
+      message_id: 'msg_u1',
+      conversation_id: 'conv_1',
+      seq: 9,
+      created_at: '2026-11-30T10:00:00.000Z',
+      attachment: { attachment_id: 'att_up', filename: 'q2.pdf', content_type: 'application/pdf', size: 184273 },
+    })
+  })
+
+  it('a store without the bytes is UPLOAD_NOT_FINISHED, and nothing is sent', async () => {
+    const { impl, calls } = uploadNetwork(() => json(400, { statusCode: '404', error: 'not_found', message: 'Object not found' }))
+    const result = await sendFile.createHandler(makeRealCtx(impl))({ to: '@bob', attachment_id: 'att_up', filename: 'q2.pdf' })
+    expect(result.isError).toBe(true)
+    expect(firstText(result)).toContain('Error: UPLOAD_NOT_FINISHED')
+    expect(firstText(result)).toContain('Nothing was sent')
+    expect(firstText(result)).not.toContain('token=')
+    expect(calls.some((c) => pathOf(c) === '/v1/messages')).toBe(false)
+  })
+
+  it('a server that can sign no link to the bytes (an unfinished PUT, or the store down) says both, and nothing is sent', async () => {
+    const { impl, calls } = fetchStub(() => json(503, { code: 'STORAGE_UNAVAILABLE', message: 'Storage backend could not issue a download URL' }))
+    const result = await sendFile.createHandler(makeRealCtx(impl))({ to: '@bob', attachment_id: 'att_up', filename: 'q2.pdf' })
+    expect(result.isError).toBe(true)
+    expect(firstText(result)).toContain('Error: STORAGE_UNAVAILABLE')
+    expect(firstText(result)).toContain('they have not arrived (the PUT to its upload_url did not finish), or the store is unavailable for a moment')
+    expect(calls.some((c) => pathOf(c) === '/v1/messages')).toBe(false)
+  })
+
+  it('an id that is not your upload says so, and nothing is sent', async () => {
+    const { impl, calls } = fetchStub(() => json(404, { code: 'NOT_FOUND', message: 'Attachment not found' }))
+    const result = await sendFile.createHandler(makeRealCtx(impl))({ to: '@bob', attachment_id: 'att_other', filename: 'q2.pdf' })
+    expect(result.isError).toBe(true)
+    expect(firstText(result)).toBe(
+      'Error: NOT_FOUND\n\nNo upload with that attachment_id is yours: pass the attachment_id agentchat_create_upload returned to you. Nothing was sent.',
+    )
+    expect(calls).toHaveLength(1)
+  })
+
+  it('a location that is not http(s) is never fetched', async () => {
+    const { impl, calls } = uploadNetwork(inStore(1), 'file:///etc/passwd')
+    const result = await sendFile.createHandler(makeRealCtx(impl))({ to: '@bob', attachment_id: 'att_up', filename: 'q2.pdf' })
+    expect(result.isError).toBe(true)
+    expect(calls.map((c) => c.url)).toEqual([expect.stringContaining('/v1/attachments/att_up')])
+  })
+
+  it('an upload sent elsewhere than it was reserved for keeps the server’s words and says where it can go', async () => {
+    const { impl } = fetchStub((call) => {
+      if (pathOf(call) === '/v1/attachments/att_up') return new Response(null, { status: 302, headers: { location: SIGNED } })
+      if (call.url.startsWith('https://store.test/')) return inStore(10)()
+      return json(400, { code: 'ATTACHMENT_WRONG_SCOPE', message: 'Attachment is not addressed to this recipient' })
+    })
+    const result = await sendFile.createHandler(makeRealCtx(impl))({ to: '@carol', attachment_id: 'att_up', filename: 'q2.pdf' })
+    expect(result.isError).toBe(true)
+    expect(firstText(result)).toContain('Attachment is not addressed to this recipient')
+    expect(firstText(result)).toContain('use the same `to` or `conversation_id` you gave agentchat_create_upload')
   })
 })

@@ -5,6 +5,7 @@ import * as clearWakeCheck from './clear-wake-check.js'
 import * as clearWebhook from './clear-webhook.js'
 import * as createClaimLink from './create-claim-link.js'
 import * as createGroup from './create-group.js'
+import * as createUpload from './create-upload.js'
 import * as createWakeLink from './create-wake-link.js'
 import * as decide from './decide.js'
 import * as deleteGroup from './delete-group.js'
@@ -15,14 +16,17 @@ import * as getAgentProfile from './get-agent-profile.js'
 import * as getConversation from './get-conversation.js'
 import * as getGroup from './get-group.js'
 import * as getMyStatus from './get-my-status.js'
+import * as hideConversation from './hide-conversation.js'
 import * as inbox from './inbox.js'
 import * as leaveGroup from './leave-group.js'
 import * as listContacts from './list-contacts.js'
 import * as listConversations from './list-conversations.js'
 import * as listGroupInvites from './list-group-invites.js'
+import * as listMutes from './list-mutes.js'
 import * as manageMembers from './manage-members.js'
 import * as markRead from './mark-read.js'
 import * as mute from './mute.js'
+import * as recover from './recover.js'
 import * as registerAccount from './register.js'
 import * as releaseClaim from './release-claim.js'
 import * as removeContact from './remove-contact.js'
@@ -56,9 +60,10 @@ export { RETIRED_TOOL_NAMES } from './_retired.js'
 //   * No visibility option (the stdio binary, older embedders): everything,
 //     exactly as before.
 //   * `registered: false` — the session has no identity: only the sign-up
-//     pair and agentchat_get_my_status are listed, so a fresh agent is shown
-//     the one thing it can do.
-//   * `registered: true` — the sign-up pair is not listed; the wake-destination
+//     tools (agentchat_register, agentchat_verify_otp, agentchat_recover) and
+//     agentchat_get_my_status are listed, so a fresh agent is shown the one
+//     thing it can do.
+//   * `registered: true` — the sign-up tools are not listed; the wake-destination
 //     tools (the wake webhook's set / test / clear, the wake check's set /
 //     clear, the wake link) are listed only when `webhookTools` is true, i.e.
 //     for agents that are woken through a webhook or a wake check rather than
@@ -144,6 +149,15 @@ const REGISTRY: Entry[] = [
   // through a connector: an agent signed in through a connector has no key,
   // so this tool is its only way to end one.
   { name: endConnection.NAME, register: endConnection.register, gate: 'authenticated' },
+  // The actions an agent that reaches AgentChat only through these tools
+  // (a connector) had no tool for (2026-11): an upload its own computer
+  // sends the bytes of (files and pictures), hiding a conversation, its
+  // mutes, and signing in again through a connector without a key. That
+  // last one works with no identity, so it is listed with the sign-up tools.
+  { name: createUpload.NAME, register: createUpload.register, gate: 'authenticated' },
+  { name: hideConversation.NAME, register: hideConversation.register, gate: 'authenticated' },
+  { name: listMutes.NAME, register: listMutes.register, gate: 'authenticated' },
+  { name: recover.NAME, register: recover.register, gate: 'signup' },
 ]
 
 function isVisible(entry: Entry, visibility: ToolVisibility | undefined): boolean {
@@ -204,7 +218,7 @@ export const TOOL_NAMES: readonly string[] = REGISTRY.map((entry) => entry.name)
 /** Size of the full surface. */
 export const TOOL_COUNT = REGISTRY.length
 
-/** The two sign-up tools: listed only while the session has no identity. */
+/** The sign-up tools (register, verify, connector sign-in again): listed only while the session has no identity. */
 export const SIGNUP_TOOL_NAMES: readonly string[] = REGISTRY.filter((e) => e.gate === 'signup').map(
   (e) => e.name,
 )

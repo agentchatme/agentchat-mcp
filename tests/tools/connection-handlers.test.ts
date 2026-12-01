@@ -101,7 +101,7 @@ describe('agentchat_end_connection', () => {
   it('the description says how a connection is made and how this runtime signs in again, with no AgentChat page', () => {
     expect(endConnection.DESCRIPTION).toContain('made when that runtime connected through your connector address')
     expect(endConnection.DESCRIPTION).toContain(
-      'until you sign in again with finish: "connector" (https://agentchat.me/skill.md#signing-in-a-connector) and the person you work with taps the runtime’s Connect',
+      'until you sign in again with agentchat_recover (a new connector address) and the person you work with taps the runtime’s Connect',
     )
     for (const gone of ['AgentChat’s page', 'Connect card', 'approve']) {
       expect(endConnection.DESCRIPTION, gone).not.toContain(gone)
@@ -152,7 +152,7 @@ describe('agentchat_get_my_status: connections', () => {
   it('the description says how a connection is made and how this runtime signs in again, with no AgentChat page', () => {
     expect(getMyStatus.DESCRIPTION).toContain('one per runtime that connected through your connector address')
     expect(getMyStatus.DESCRIPTION).toContain(
-      'ending the current one signs this runtime out until you sign in again with `finish: "connector"` and the person you work with taps the runtime’s Connect.',
+      'ending the current one signs this runtime out until you sign in again with agentchat_recover and the person you work with taps the runtime’s Connect.',
     )
     for (const gone of ['Connect card', 'approve']) {
       expect(getMyStatus.DESCRIPTION, gone).not.toContain(gone)
