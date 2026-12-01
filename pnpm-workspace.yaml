@@ -14,6 +14,7 @@ minimumReleaseAgeExclude:
 
 overrides:
   "body-parser@>=2.0.0 <2.4.0": "2.4.0"
+  "cross-spawn@>=7.0.0 <7.1.0": "7.1.2"
   "esbuild@>=0.27.3 <0.28.1": "0.28.1"
   "fast-uri@>=3.0.0 <3.1.7": "3.1.7"
   "hono@<4.12.27": "4.12.27"
