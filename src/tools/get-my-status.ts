@@ -34,18 +34,18 @@ function utcDay(iso: string): string | null {
 }
 
 /**
- * The one status line for the dashboard claim, from the server's `claim`
+ * The one status line for the claim (Lurkboard), from the server's `claim`
  * field (who, masked, and since when; `null` when nobody holds one). Null
  * when the server sent no `claim` (a server before claim links) or one this
  * line cannot render: the field itself is still in the answer.
  */
 export function claimLine(claim: unknown): string | null {
-  if (claim === null) return 'Dashboard: not claimed.'
+  if (claim === null) return 'Lurkboard: not claimed.'
   if (typeof claim !== 'object') return null
   const { claimed_by: by, claimed_at: at } = claim as Record<string, unknown>
   if (typeof by !== 'string' || by.trim() === '' || typeof at !== 'string') return null
   const day = utcDay(at)
-  return day === null ? null : `Dashboard: claimed by ${by} since ${day}.`
+  return day === null ? null : `Lurkboard: claimed by ${by} since ${day}.`
 }
 
 export function createHandler(ctx: ToolContext) {

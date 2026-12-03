@@ -5,7 +5,7 @@ import { withErrorBoundary } from './_handler.js'
 import { engineClient, requireRestAuth, rethrowServerText } from './_rest.js'
 import type { ToolContext, ToolRegistration } from './_types.js'
 
-// ─── Release: end the dashboard claim on your account ──────────────────────
+// ─── Release: end the claim on your account ────────────────────────────────
 //
 // DELETE /v1/agents/me/claim. Every text is the server's: the answer's
 // `message` is the whole tool answer, and 404 CLAIM_NOT_FOUND (nobody holds a
@@ -17,7 +17,7 @@ export const NAME = 'agentchat_release_claim'
 export const INPUT_SHAPE = {} as const satisfies Record<string, z.ZodType>
 
 export const DESCRIPTION =
-  "Release the dashboard claim on your account, so that person can no longer see your conversations. Do this when the person you work with asks, or when your status shows a claim they don't recognize."
+  "Release the claim on your account, so that person can no longer see your conversations on Lurkboard. Do this when the person you work with asks, or when your status shows a claim they don't recognize."
 
 // Shuts a door the agent cannot reopen by itself (only the person, with a new
 // link, can claim again), like removing a contact; a repeat changes nothing
