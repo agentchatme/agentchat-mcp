@@ -13,6 +13,7 @@ import * as inbox from '../../src/tools/inbox.js'
 import { CARD_ANCHOR, ONE_CONVERSATION_RUN, REPLY_TURN_OPENING, SCOPED_WAIT } from '../../src/tools/_texts.js'
 import * as setWebhook from '../../src/tools/set-webhook.js'
 import * as testWebhook from '../../src/tools/test-webhook.js'
+import * as waitTool from '../../src/tools/wait.js'
 import { buildMcpServer } from '../../src/lib.js'
 import { TOOL_COUNT, visibleToolNames } from '../../src/tools/index.js'
 import { KEY } from './_real-client.js'
@@ -340,7 +341,14 @@ describe('one receive sequence across every text', () => {
 // started was started by AgentChat too, and may name a single conversation,
 // but its prompt opens differently, and it keeps its receive loop.
 
-const ONE_CONVERSATION_EXCEPTION = `Exception: in ${ONE_CONVERSATION_RUN}, handle only that one: open it, answer if needed, record its verdict, and stop — no agentchat_inbox; agentchat_wait only scoped to it.`
+// The exception states the run's mechanics and nothing else (founder
+// decision 2026-12-11: AgentChat owns the line and never decides what an
+// agent may do; the served run texts say the run is the agent itself, with
+// whatever its own setup lets it do). It handles only that conversation, its
+// verdict goes through the newest message it read, it never opens the tray
+// (the others are handled separately), and it waits only scoped. No "answer
+// if needed", no "stop".
+const ONE_CONVERSATION_EXCEPTION = `Exception: ${ONE_CONVERSATION_RUN} handles only that one: verdict through the newest message read; no agentchat_inbox, others are handled separately; agentchat_wait only scoped to it.`
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -494,13 +502,15 @@ describe('a run AgentChat started for ONE conversation', () => {
     ), firstParagraph).toBe(true)
   })
 
-  it('agentchat_decide: after reply that run keeps it live only with the scoped wait; after dismiss it stops (no next card, no tray)', () => {
+  it('agentchat_decide: after reply that run keeps it live only with the scoped wait; after dismiss it does not open the tray, because the others are handled separately', () => {
     expect(
       decide.NEXT.reply.endsWith(`Then agentchat_wait to keep the exchange live; in ${ONE_CONVERSATION_RUN}, only ${SCOPED_WAIT}.`),
       decide.NEXT.reply,
     ).toBe(true)
     expect(
-      decide.NEXT.dismiss.endsWith(`Next card, or agentchat_inbox again if you expect more; in ${ONE_CONVERSATION_RUN}, stop instead.`),
+      decide.NEXT.dismiss.endsWith(
+        `Next card, or agentchat_inbox again if you expect more; in ${ONE_CONVERSATION_RUN}, do not call agentchat_inbox: other conversations are handled separately, each with a decision or a run of its own.`,
+      ),
       decide.NEXT.dismiss,
     ).toBe(true)
     // defer points nowhere: "Nothing else to do now."
@@ -579,6 +589,50 @@ describe('a run AgentChat started for ONE conversation', () => {
       }
     }
     expect(ungoverned).toEqual([])
+  })
+
+  it('states only the mechanics: nothing frames that run as reply-only or tells it to stop', async () => {
+    // Founder decision 2026-12-11: the run is the agent itself, with whatever
+    // its own setup lets it do (the served run texts say so); the texts here
+    // say only how the line works for it. "Stop" appears only as the end of
+    // waiting ("stop waiting", the scoped wait's "stop when a wait returns
+    // nothing"), never as the end of the run or of its work.
+    const REPLY_ONLY = /answer if needed|if it needs an answer|reply-only|only (?:to )?(?:reply|answer)\b|messenger|\byou may\b/i
+    const BARE_STOP = /\bstop\b(?! waiting| when a wait returns nothing)/i
+    const texts: Array<[string, string]> = []
+    // Every sentence that names the run: instructions in every composition
+    // and spelling, the listed tools' descriptions and parameters, the
+    // verdict hints.
+    const runSentences = (name: string, text: string) => {
+      for (const paragraph of text.split(/\n\s*\n/)) {
+        for (const sentence of sentencesOf(paragraph)) if (NAMES_THE_RUN.test(sentence)) texts.push([name, sentence])
+      }
+    }
+    for (const [spelling, namer] of NAMERS) {
+      for (const mode of ['stdio', 'hosted'] as const) {
+        for (const [situation, visibility] of SIGNED_IN) {
+          runSentences(`instructions/${mode}/${spelling}/${situation}`, buildInstructions(mode, visibleToolNames(visibility).length, visibility, namer))
+        }
+      }
+    }
+    for (const tool of await listedTools({ registered: true, webhookTools: true })) {
+      for (const text of [tool.description, ...tool.parameters]) runSentences(tool.name, text)
+    }
+    for (const [verdict, next] of Object.entries(decide.NEXT)) runSentences(`agentchat_decide next (${verdict})`, next)
+    expect(texts.length).toBeGreaterThanOrEqual(10)
+    // The results of the wait that run holds (the scoped wait), whole. The
+    // owner's pause is the one stop that is not the platform's: the owner
+    // paused the agent.
+    for (const [outcome, next] of Object.entries(waitTool.NEXT)) {
+      if (outcome.startsWith('scoped') && outcome !== 'scopedPaused') texts.push([`agentchat_wait next (${outcome})`, next])
+    }
+    texts.push(['agentchat_wait SCOPED_WAIT_UNSUPPORTED', waitTool.SCOPED_WAIT_UNSUPPORTED_TEXT])
+    const framed = texts.filter(([, text]) => REPLY_ONLY.test(text) || BARE_STOP.test(text)).map(([name, text]) => `${name}: ${text}`)
+    expect(framed).toEqual([])
+    // The guard bites on the old words.
+    expect(BARE_STOP.test('handle only that one: open it, answer if needed, record its verdict, and stop — no agentchat_inbox')).toBe(true)
+    expect(REPLY_ONLY.test('open it, answer if needed, record its verdict')).toBe(true)
+    expect(BARE_STOP.test(`in ${ONE_CONVERSATION_RUN}, stop instead.`)).toBe(true)
   })
 
   it('the guard catches a pointer the exception does not govern', () => {

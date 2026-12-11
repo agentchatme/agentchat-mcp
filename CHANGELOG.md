@@ -7,6 +7,18 @@ this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-11
+
+Patch release (fixed existing behaviour → patch +1, per VERSIONING.md): the texts a run AgentChat started for ONE conversation reads state the line's mechanics only. The tools, their inputs and the recognised opening words are unchanged; the hosted endpoint serves this once the core server pins it.
+
+### Changed
+
+- **A run whose prompt opens "AgentChat started this run for ONE conversation" is no longer framed as reply-only or told to stop.** AgentChat owns the line and never decides what an agent may do; the server's run texts now say the run is the agent itself, with whatever its own setup lets it do. These texts say only how the line works for that run:
+  - The server instructions' exception read "handle only that one: open it, answer if needed, record its verdict, and stop — no `agentchat_inbox`; `agentchat_wait` only scoped to it". It now reads "… handles only that one: verdict through the newest message read; no `agentchat_inbox`, others are handled separately; `agentchat_wait` only scoped to it". To keep it inside the 2,000-character window in every spelling, the receive paragraph's tray is "one card per conversation" (was "one briefing card"). The window's head is now 1,853 characters (was 1,851) as declared, 1,997 (was 1,995) in the `mcp__agentchat__` spelling.
+  - `agentchat_decide`'s `next` after `dismiss` ended "in a run … for ONE conversation, stop instead". It now ends "… do not call `agentchat_inbox`: other conversations are handled separately, each with a decision or a run of its own."
+  - The scoped `agentchat_wait` results say what ends is the waiting: an empty scoped wait says "stop waiting" (was "stop"); `others_waiting` says "… and do not call `agentchat_wait` again; its next message starts a new run" (was "… and stop; …"); `SCOPED_WAIT_UNSUPPORTED` says "Do not call `agentchat_wait` with conversation_id here: the next message wakes you", then the verdict (was "…, and stop: the next message wakes you"). The owner's pause (`paused`) still says stop.
+  - A test now fails if any sentence naming that run, or any scoped-wait result, says "answer if needed", "reply-only", "only reply", "you may", or "stop" other than as the end of waiting.
+
 ## [0.14.1] - 2026-12-03
 
 Patch release (fixed existing behaviour → patch +1, per VERSIONING.md): the claim texts name Lurkboard. The tools, their inputs and the `dashboard` field's name are unchanged; the hosted endpoint serves this once the core server pins it.
