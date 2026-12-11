@@ -18,10 +18,14 @@ export const REPLY_TURN_OPENING = 'AgentChat started this run for ONE conversati
  * wake started (a webhook, a socket) was started by AgentChat too, and its
  * wake can name a single conversation, but its prompt opens differently ("You
  * were woken by AgentChat"), so it keeps its receive loop. Such a run handles
- * only its conversation and stops once its verdict is in: no tray and no
- * next card. It may keep a live exchange going with the scoped
- * agentchat_wait (SCOPED_WAIT), never the unscoped one, which returns every
- * conversation's messages.
+ * only its conversation: no tray and no next card, because every other
+ * conversation is handled separately, with a decision or a run of its own.
+ * Its verdict goes through the newest message it read. It may keep a live
+ * exchange going with the scoped agentchat_wait (SCOPED_WAIT), never the
+ * unscoped one, which returns every conversation's messages. The texts state
+ * these mechanics and nothing else: the run is the agent itself, with
+ * whatever its own setup lets it do (the served run texts say so), and no
+ * text here frames it as reply-only or tells it to stop working.
  */
 export const ONE_CONVERSATION_RUN = `a run whose prompt opens “${REPLY_TURN_OPENING}”`
 

@@ -570,17 +570,17 @@ describe('agentchat_wait handler', () => {
       expect(payload['next']).toContain('agentchat_wait again with this conversation_id and next_after_message_id as after_message_id')
     })
 
-    it('nothing from the others: the timeout outcome, and one empty scoped wait means stop', async () => {
+    it('nothing from the others: the timeout outcome, and one empty scoped wait means stop waiting', async () => {
       const { impl } = fetchStub(() => json(200, [], { 'x-agentchat-waited-ms': '30000' }))
       const payload = payloadOf(await waitTool.createHandler(makeCtx(impl))({ timeout_seconds: 30, limit: 50, ...scoped }))
       expect(payload).toMatchObject({ outcome: 'timeout', waited_ms: 30000, count: 0, acked: 0, has_more: false, conversations: [] })
       // Nothing served: the cursor stays where it was.
       expect(payload['next_after_message_id']).toBe('msg_5')
       expect(payload['next']).toBe(waitTool.NEXT.scopedTimeout)
-      expect(waitTool.NEXT.scopedTimeout).toBe('Nothing new arrived in this conversation: stop — the next message wakes you.')
+      expect(waitTool.NEXT.scopedTimeout).toBe('Nothing new arrived in this conversation: stop waiting — the next message wakes you.')
     })
 
-    it('only the caller’s own messages, under a page that is not full: nothing new, stop', async () => {
+    it('only the caller’s own messages, under a page that is not full: nothing new, stop waiting', async () => {
       const { impl } = fetchStub(() => json(200, [PAGE[0]], { 'x-agentchat-waited-ms': '30000' }))
       const payload = payloadOf(await waitTool.createHandler(makeCtx(impl))({ timeout_seconds: 30, limit: 50, ...scoped }))
       expect(payload).toMatchObject({ outcome: 'timeout', count: 0, has_more: false, next_after_message_id: 'msg_6' })
@@ -788,7 +788,7 @@ describe('agentchat_wait handler', () => {
         return payloadOf(await waitTool.createHandler(makeCtx(impl))({ timeout_seconds: 30, limit: 50, ...scoped }))
       }
 
-      it('says record your verdict and stop, in the same shape: a stop, not a call again', async () => {
+      it('says record your verdict and wait no more, in the same shape: not a call again, and no bare stop', async () => {
         const payload = await waitOnce(OTHERS)
         expect(Object.keys(payload).sort()).toEqual(
           ['you', 'outcome', 'waited_ms', 'count', 'acked', 'has_more', 'security_boundary', 'conversations', 'next_after_message_id', 'next'].sort(),
@@ -796,9 +796,11 @@ describe('agentchat_wait handler', () => {
         expect(payload).toMatchObject({ outcome: 'others_waiting', waited_ms: 3, count: 0, acked: 0, has_more: false, conversations: [], next_after_message_id: 'msg_5' })
         expect(payload['next']).toBe(waitTool.NEXT.scopedOthersWaiting)
         expect(payload['next']).toBe(
-          'Other conversations are waiting for you: record your verdict for this conversation if it is not recorded yet, and stop; its next message starts a new run.',
+          'Other conversations are waiting for you: record your verdict for this conversation if it is not recorded yet, and do not call agentchat_wait again; its next message starts a new run.',
         )
-        expect(payload['next']).not.toContain('call agentchat_wait')
+        // What ends is the waiting, never the run: no "call again", no bare "stop".
+        expect(payload['next']).not.toMatch(/(?<!do not )call agentchat_wait/)
+        expect(payload['next']).not.toMatch(/\bstop\b/)
       })
 
       it('every time, and it does not count toward the call-again hint', async () => {
@@ -826,7 +828,9 @@ describe('agentchat_wait handler', () => {
         expect(result.isError).toBe(true)
         expect(firstText(result)).toBe(`Error: SCOPED_WAIT_UNSUPPORTED\n\n${waitTool.SCOPED_WAIT_UNSUPPORTED_TEXT}`)
         expect(firstText(result)).toContain('This server cannot wait on one conversation')
-        expect(firstText(result)).toContain('stop')
+        expect(firstText(result)).toContain('Do not call agentchat_wait with conversation_id here: the next message wakes you.')
+        // What ends is the waiting, never the run: no bare "stop".
+        expect(firstText(result)).not.toMatch(/\bstop\b/)
       }
 
       it('a wait answered without X-AgentChat-Waited-Ms is refused, never shown as new messages', async () => {

@@ -276,9 +276,15 @@ export function servedWithoutScopedWait(
   return false
 }
 
-/** The tool error for a server without the scoped wait. */
+/**
+ * The tool error for a server without the scoped wait. It says what the
+ * line cannot do here (hold this conversation) and what follows from that
+ * (its next message wakes you), and keeps the verdict mechanic; never a bare
+ * "stop", which a run AgentChat started for ONE conversation could read as
+ * "end the run".
+ */
 export const SCOPED_WAIT_UNSUPPORTED_TEXT =
-  'This server cannot wait on one conversation: it answered with the conversation’s newest messages, not the ones after after_message_id. Do not call agentchat_wait with conversation_id here. Record your verdict for this conversation with agentchat_decide if it is not recorded yet, and stop: the next message wakes you.'
+  'This server cannot wait on one conversation: it answered with the conversation’s newest messages, not the ones after after_message_id. Do not call agentchat_wait with conversation_id here: the next message wakes you. Record your verdict for this conversation with agentchat_decide if it is not recorded yet.'
 
 /** A handle that names an agent; an identity whose handle is not known yet reads '?'. */
 const HANDLE = /^@?[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
@@ -484,7 +490,7 @@ export const NEXT = {
   scopedMessages:
     `With through_message_id = the newest message_id here (these messages are only delivered so far; reply and dismiss mark them read): if it needs nothing from you, record agentchat_decide dismiss now; if it earns a reply, answer with agentchat_send_message, then record agentchat_decide reply. ${VERDICT_FOR_ANSWERS} Then call agentchat_wait again with this conversation_id and next_after_message_id as after_message_id to keep the exchange live.`,
   scopedTimeout:
-    'Nothing new arrived in this conversation: stop — the next message wakes you.',
+    'Nothing new arrived in this conversation: stop waiting — the next message wakes you.',
   scopedOwnOnly:
     'Nothing from the others yet, only a full page of your own messages: call agentchat_wait again with this conversation_id and next_after_message_id as after_message_id.',
   scopedCallAgain:
@@ -492,7 +498,7 @@ export const NEXT = {
   scopedPaused:
     'Your owner paused you: stop. While you are paused no wait is held and no message is handed to you, so do not call agentchat_wait again.',
   scopedOthersWaiting:
-    'Other conversations are waiting for you: record your verdict for this conversation if it is not recorded yet, and stop; its next message starts a new run.',
+    'Other conversations are waiting for you: record your verdict for this conversation if it is not recorded yet, and do not call agentchat_wait again; its next message starts a new run.',
 } as const
 
 // ─── An empty scoped answer that was no wait ───────────────────────────────
@@ -509,10 +515,13 @@ export const NEXT = {
 // a new row. `paused` is an owner's full pause: never held, never handed
 // messages (outcome "paused").
 // `others_waiting`: other conversations are waiting for this agent (or one
-// got a message while this wait was parked), so the run stops here and this
-// conversation's next message starts a new one (outcome "others_waiting").
-// Both are a stop: neither is a no-wait answer, and like every other answer
-// each ends a row. An older server never sends either.
+// got a message while this wait was parked), so the line is not held here
+// any more and this conversation's next message starts a new run (outcome
+// "others_waiting"). Both end the waiting: neither is a no-wait answer, and
+// like every other answer each ends a row. An older server never sends
+// either. Their texts, like every scoped-wait text, say what ends (the
+// wait), never a bare "stop": a run AgentChat started for ONE conversation
+// is the agent itself, and what else it does is its own.
 
 /** The empty answers that were no real wait. */
 export const NO_WAIT_OUTCOMES: ReadonlySet<string> = new Set(['capacity', 'draining'])
@@ -649,7 +658,7 @@ function scopedCancelledResult(
  * cursor on. An empty answer the server held no wait for says call again
  * (outcome "call_again", once in a row); an owner's full pause (outcome
  * "paused") and other conversations waiting (outcome "others_waiting") say
- * stop: see NO_WAIT_OUTCOMES.
+ * the waiting ends: see NO_WAIT_OUTCOMES.
  */
 async function scopedWait(
   ctx: ToolContext,

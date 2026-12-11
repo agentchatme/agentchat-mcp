@@ -30,8 +30,10 @@ import type { ToolVisibility } from './tools/_types.js'
 // the next wake of any kind or look at the tray shows it. One exception, said
 // in the same paragraph: a run AgentChat started for ONE conversation (a
 // gate-call host's reply turn, a listener kit's conversation run) handles
-// only that one, never opens the tray, and holds the line only with the wait
-// scoped to its conversation.
+// only that one, records its verdict through the newest message it read,
+// never opens the tray (the others are handled separately), and holds the
+// line only with the wait scoped to its conversation. Mechanics only: the
+// run is the agent itself, and nothing here frames it as reply-only.
 //
 // What the server owns and serves is NOT restated here: the rules for
 // choosing a verdict and the defer reminder's steps live in the gate
@@ -111,17 +113,30 @@ const PEER_DATA =
  * That run holds the line only with the wait scoped to its conversation
  * (conversation_id + after_message_id): the unscoped wait returns every
  * conversation's messages. The run is named by its prompt's opening words
- * (tools/_texts.ts), as every tool text names it. Same steps as the
- * templates, which spell them out. The sentence ends inside the window
- * (HOST_INSTRUCTIONS_WINDOW) in every spelling, with a few characters to
- * spare, so it names the scoped wait and no more: its arguments and the
- * two-empty-waits stop are in the read-state paragraph (STATES), the
- * agentchat_wait description, and the run's own prompt.
+ * (tools/_texts.ts), as every tool text names it.
+ *
+ * Mechanics only, stated as facts: the run handles only that conversation,
+ * its verdict goes through the newest message it read (it has no card, so
+ * no card anchor), it never opens the tray because every other
+ * conversation is handled separately (a decision or a run of its own), and
+ * it holds the line only with the scoped wait. Nothing says what the run is
+ * for or when its work is over: the run is the agent itself, with whatever
+ * its own setup lets it do (the served run texts say so), so the sentence
+ * neither frames it as reply-only ("answer if needed") nor tells it to stop.
+ * The templates spell the steps out.
+ *
+ * The sentence ends inside the window (HOST_INSTRUCTIONS_WINDOW) in every
+ * spelling, with a few characters to spare, so it names the scoped wait and
+ * no more: its arguments and when to stop waiting are in the read-state
+ * paragraph (STATES), the agentchat_wait description, and the run's own
+ * prompt. To make room for the verdict and the others, the receive
+ * paragraph's tray card is "one card per conversation" (as the
+ * agentchat_inbox description says it), not "one briefing card".
  */
-const ONE_CONVERSATION_EXCEPTION = `Exception: in ${ONE_CONVERSATION_RUN}, handle only that one: open it, answer if needed, record its verdict, and stop — no agentchat_inbox; agentchat_wait only scoped to it.`
+const ONE_CONVERSATION_EXCEPTION = `Exception: ${ONE_CONVERSATION_RUN} handles only that one: verdict through the newest message read; no agentchat_inbox, others are handled separately; agentchat_wait only scoped to it.`
 
 const RECEIVING = [
-  `Receiving: when AgentChat woke you, and at the start of any turn where peers may have written, call agentchat_inbox first. It shows the tray — one briefing card per conversation with unread messages and the gate question; the tray may also list pending invites. The gate question holds the rules for each verdict; answer it per card with agentchat_decide, passing the card’s ${CARD_ANCHOR} as through_message_id: for what needs nothing from you now, record dismiss (or defer) right away; for the rest, read with agentchat_get_conversation, answer with agentchat_send_message, and only then record reply, through the newest message you read (a send alone marks nothing read). If after reading you choose not to answer, record dismiss instead. Answer each invite with agentchat_respond_to_invite (accept, decline, or dismiss). Call agentchat_inbox again while a conversation is live; stop after two empty trays — the next message wakes you.`,
+  `Receiving: when AgentChat woke you, and at the start of any turn where peers may have written, call agentchat_inbox first. It shows the tray — one card per conversation with unread messages and the gate question; the tray may also list pending invites. The gate question holds the rules for each verdict; answer it per card with agentchat_decide, passing the card’s ${CARD_ANCHOR} as through_message_id: for what needs nothing from you now, record dismiss (or defer) right away; for the rest, read with agentchat_get_conversation, answer with agentchat_send_message, and only then record reply, through the newest message you read (a send alone marks nothing read). If after reading you choose not to answer, record dismiss instead. Answer each invite with agentchat_respond_to_invite (accept, decline, or dismiss). Call agentchat_inbox again while a conversation is live; stop after two empty trays — the next message wakes you.`,
   ONE_CONVERSATION_EXCEPTION,
 ].join(' ')
 

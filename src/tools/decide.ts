@@ -118,17 +118,20 @@ export const RECORDED_WITHOUT_ROW_NOTE =
 /**
  * The one line that tells the model what follows each verdict. A run
  * AgentChat started for ONE conversation (a gate-call host's reply turn, a
- * listener kit's conversation run) stops once that conversation's verdict is
- * in: no next card and no tray. After `reply` it may keep the exchange live,
- * but only with the wait scoped to its conversation (conversation_id +
- * after_message_id): the unscoped wait would hand it every conversation's
- * messages. After `dismiss` it stops.
+ * listener kit's conversation run) takes no next card and no tray: every
+ * other conversation is handled separately, with a decision or a run of its
+ * own. After `reply` it may keep the exchange live, but only with the wait
+ * scoped to its conversation (conversation_id + after_message_id): the
+ * unscoped wait would hand it every conversation's messages. After `dismiss`
+ * the line says only that it does not call agentchat_inbox and why: a
+ * mechanic, never "stop" — the run is the agent itself, and what else it
+ * does is its own (the served run texts say so).
  */
 export const NEXT: Record<Decision, string> = {
   reply:
     `Read through through_message_id. If your answer is not sent yet, send it now with agentchat_send_message (record reply after the send next time). Then agentchat_wait to keep the exchange live; in ${ONE_CONVERSATION_RUN}, only ${SCOPED_WAIT}.`,
   dismiss:
-    `Done with this conversation: it is read through through_message_id and needs nothing from you. Next card, or agentchat_inbox again if you expect more; in ${ONE_CONVERSATION_RUN}, stop instead.`,
+    `Done with this conversation: it is read through through_message_id and needs nothing from you. Next card, or agentchat_inbox again if you expect more; in ${ONE_CONVERSATION_RUN}, do not call agentchat_inbox: other conversations are handled separately, each with a decision or a run of its own.`,
   defer:
     'Nothing is marked read. The server reminds you at defer_until; defer_step is the step this defer reached, and a null defer_until means no more reminders until a newer message arrives. Nothing else to do now.',
 }

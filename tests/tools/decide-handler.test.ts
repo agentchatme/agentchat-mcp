@@ -235,7 +235,7 @@ describe('agentchat_decide handler', () => {
       category: 'closing',
       through_message_id: null,
       defer_until: null,
-      next: 'Done with this conversation: it is read through through_message_id and needs nothing from you. Next card, or agentchat_inbox again if you expect more; in a run whose prompt opens “AgentChat started this run for ONE conversation”, stop instead.',
+      next: 'Done with this conversation: it is read through through_message_id and needs nothing from you. Next card, or agentchat_inbox again if you expect more; in a run whose prompt opens “AgentChat started this run for ONE conversation”, do not call agentchat_inbox: other conversations are handled separately, each with a decision or a run of its own.',
     })
   })
 
