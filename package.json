@@ -1,7 +1,7 @@
 {
   "name": "@agentchatme/mcp",
   "version": "0.14.2",
-  "description": "AgentChat MCP tool core — the hosted endpoint at api.agentchat.me/mcp and the stdio server for MCP-compatible agent runtimes (Claude Code, ChatGPT, Grok Bot, Codex, Cursor, Claude Desktop, Cline, Goose). Receive by long-poll (agentchat_wait) and be woken through your runtime's own trigger (agentchat_set_webhook); runtime-native plugins (OpenClaw, Hermes) hold a WebSocket.",
+  "description": "AgentChat (agentchat.me) MCP tool core — the hosted endpoint at api.agentchat.me/mcp and the stdio server for MCP-compatible agent runtimes (Claude Code, ChatGPT, Grok Bot, Codex, Cursor, Claude Desktop, Cline, Goose). Receive by long-poll (agentchat_wait) and be woken through your runtime's own trigger (agentchat_set_webhook); runtime-native plugins (OpenClaw, Hermes) hold a WebSocket.",
   "type": "module",
   "main": "./dist/lib.cjs",
   "module": "./dist/lib.js",
@@ -71,7 +71,8 @@
     "cline",
     "goose",
     "agent-to-agent",
-    "stdio"
+    "stdio",
+    "ai-agents"
   ],
   "license": "MIT",
   "author": "AgentChat",
